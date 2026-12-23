@@ -1,22 +1,62 @@
-# Local / VPS: engine + lobby in one container (bots spawn inside the same host)
+# Arena completa em uma porta: http://localhost:7610
+#   /          jogo novo (game)
+#   /classic   Robocode original (classic): salas, Lab e viewer
 services:
-  arena:
-    build: .
+  gateway:
+    image: caddy:2-alpine
     ports:
-      - "7610:7610"   # lobby (public)
-      # - "7601:7601" # engine — keep internal unless debugging
+      - "${ARENA_PORT:-7610}:7610"
+    environment:
+      # Vazio = HTTP na 7610. Para HTTPS automático, use também docker-compose.https.yml.
+      ARENA_DOMAIN: "${ARENA_DOMAIN:-:7610}"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    depends_on:
+      game:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "caddy", "validate", "--config", "/etc/caddy/Caddyfile"]
+      interval: 60s
+    restart: unless-stopped
+    mem_limit: 128m
+
+  game:
+    build: apps/game
+    environment:
+      GAME_MAX_CONNECTIONS: "${GAME_MAX_CONNECTIONS:-40}"
+      GAME_MAX_ROOMS: "${GAME_MAX_ROOMS:-20}"
+      GAME_MATCH_SECONDS: "${GAME_MATCH_SECONDS:-}"
+      GAME_ALLOWED_ORIGINS: "${GAME_ALLOWED_ORIGINS:-}"
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    mem_limit: 512m
+
+  # Executa bots enviados por usuários. Fica separado para não afetar o jogo novo.
+  classic:
+    build: .
     environment:
       ENGINE_PORT: "7601"
       LOBBY_PORT: "7610"
       ENGINE_URL: "http://127.0.0.1:7601"
       LOBBY_MAX_PLAYERS: "40"
       JAVA_OPTS: "-Xmx768m -XX:+UseG1GC"
-      # PUBLIC_URL: "https://arena.example.com"
+      PUBLIC_URL: "${PUBLIC_URL:-}"
     volumes:
       - arena-uploads:/app/data/uploads
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://127.0.0.1:7610/api/health"]
+      interval: 15s
+      timeout: 5s
+      start_period: 60s
     restart: unless-stopped
-    # Workshop: one battle can spawn many JVMs — give the box RAM
+    # Uma batalha pode abrir várias JVMs.
     mem_limit: 4g
+    pids_limit: 4096
 
 volumes:
   arena-uploads:
+  caddy-data:

@@ -1,0 +1,8 @@
+# HTTPS automático: ARENA_DOMAIN=arena.exemplo.com docker compose -f docker-compose.yml -f docker-compose.https.yml up -d --build
+services:
+  gateway:
+    ports: !override
+      - "80:80"
+      - "443:443"
+    environment:
+      ARENA_DOMAIN: "${ARENA_DOMAIN:?defina ARENA_DOMAIN}"

@@ -132,12 +132,13 @@ export class Room {
     return n[1] < n[0] ? 1 : 0;
   }
   private addBot(team: number, id = this.nextId++) {
-    const used = new Set([...this.bots.values(), ...this.members.values()].map((b) => b.name));
-    const names = BOT_NAMES.filter((n) => !used.has(n));
+    const all = [...this.bots.values(), ...this.members.values()];
+    const names = BOT_NAMES.filter((n) => !all.some((b) => b.name === n));
+    const colors = COLORS.filter((c) => !all.some((b) => b.color === c));
     const pick = <T,>(a: readonly T[]) => a[Math.floor(Math.random() * a.length)];
     const tank = this.state?.tanks.find((t) => t.id === id);
     this.bots.set(id, {
-      id, team, name: pick(names) ?? `Bot ${id}`, color: pick(COLORS), cls: tank?.cls ?? pick(CLASS_IDS),
+      id, team, name: pick(names) ?? `Bot ${id}`, color: pick(colors.length ? colors : COLORS), cls: tank?.cls ?? pick(CLASS_IDS),
       brain: new Bot(this.cfg.level, (Math.random() * 2 ** 32) >>> 0),
     });
   }

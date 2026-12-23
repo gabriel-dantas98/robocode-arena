@@ -1,0 +1,19 @@
+{
+	admin off
+}
+
+# Sem ARENA_DOMAIN: HTTP na porta 7610. Com ARENA_DOMAIN: HTTPS automático nas portas 80 e 443.
+{$ARENA_DOMAIN} {
+	encode zstd gzip
+
+	@game path / /g/* /assets/* /api/game/* /ws/game
+	handle @game {
+		reverse_proxy game:7620
+	}
+	handle {
+		reverse_proxy classic:7610 {
+			# Salas do Clássico usam SSE: sem isto os eventos ficam retidos.
+			flush_interval -1
+		}
+	}
+}

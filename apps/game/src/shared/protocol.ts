@@ -1,6 +1,6 @@
 /** Formato das mensagens. Toda validação do que vem do cliente acontece aqui. */
 import {
-  COLORS, isClass, isLevel, isMode, type BotLevel, type ClassId, type ModeId,
+  CLASS_IDS, COLORS, isClass, isLevel, isMode, type BotLevel, type ClassId, type ModeId,
 } from "./content";
 import type { Body, Input, SimEvent, State, Tank } from "./sim";
 
@@ -159,15 +159,16 @@ const q = (v: number, k: number) => Math.round(v * k);
 const encodeTank = (t: Tank): TankRow => [
   t.id, q(t.x, 100), q(t.z, 100), q(t.vx, 10), q(t.vz, 10),
   q(Math.atan2(Math.sin(t.body), Math.cos(t.body)), 1000), q(t.turret, 1000), Math.ceil(t.hp), Math.ceil(t.shield),
-  (t.alive ? 1 : 0) | (t.armorT > 0 ? 2 : 0) | (t.overT > 0 ? 4 : 0) | (t.protT > 0 ? 8 : 0) | (t.triple ? 16 : 0) | (t.dashT > 0 ? 32 : 0),
+  (t.alive ? 1 : 0) | (t.armorT > 0 ? 2 : 0) | (t.overT > 0 ? 4 : 0) | (t.protT > 0 ? 8 : 0) | (t.triple ? 16 : 0) | (t.dashT > 0 ? 32 : 0)
+    | (CLASS_IDS.indexOf(t.cls) << 6),
 ];
 export type NetTank = {
   id: number; x: number; z: number; vx: number; vz: number; body: number; turret: number;
-  hp: number; shield: number; flags: number;
+  hp: number; shield: number; flags: number; cls: ClassId;
 };
 export const decodeTank = (r: TankRow): NetTank => ({
   id: r[0], x: r[1] / 100, z: r[2] / 100, vx: r[3] / 10, vz: r[4] / 10, body: r[5] / 1000, turret: r[6] / 1000,
-  hp: r[7], shield: r[8], flags: r[9],
+  hp: r[7], shield: r[8], flags: r[9], cls: CLASS_IDS[r[9] >> 6],
 });
 
 /** Parte igual para todos os jogadores da sala. */

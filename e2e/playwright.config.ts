@@ -10,6 +10,11 @@ export default defineConfig({
   use: {
     baseURL: process.env.LOBBY_URL || "http://127.0.0.1:7610",
     trace: "on",
+    launchOptions: {
+      ...(process.env.CHROMIUM_PATH && { executablePath: process.env.CHROMIUM_PATH }),
+      // WebGL por software, para rodar em máquinas sem GPU.
+      args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"],
+    },
     video: "on",
     screenshot: "on",
   },

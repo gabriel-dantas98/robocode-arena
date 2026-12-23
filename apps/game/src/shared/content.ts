@@ -115,7 +115,7 @@ export type MapDef = {
   pickups: { x: number; z: number; kind: PickupKind }[];
 };
 
-const wall = (x: number, z: number, hw: number, hd: number, h = 3): Box => ({ x, z, hw, hd, h });
+const wall = (x: number, z: number, hw: number, hd: number, h = 2.2): Box => ({ x, z, hw, hd, h });
 /** Espelha nos quatro quadrantes. */
 const quad = (x: number, z: number, hw: number, hd: number, h?: number) =>
   [wall(x, z, hw, hd, h), wall(-x, z, hw, hd, h), wall(x, -z, hw, hd, h), wall(-x, -z, hw, hd, h)];
@@ -128,20 +128,20 @@ const DATACENTER: MapDef = {
   hw: 40,
   hd: 28,
   walls: [
-    ...quad(5.5, 5.5, 1.3, 1.3, 4),
+    ...quad(5.5, 5.5, 1.3, 1.3, 2.8),
     ...quad(15, 12, 6, 1),
     ...quad(30, 18, 4, 1),
     ...quad(33, 14, 1, 3),
-    ...pair(24, 0, 1, 6, 3.6),
-    ...pair(14, 0, 1, 3, 3.6),
+    ...pair(24, 0, 1, 6, 2.4),
+    ...pair(14, 0, 1, 3, 2.4),
     ...pair(0, 18, 1, 4),
   ],
   crates: [
-    ...quad(18.7, 6.5, 1, 1, 1.8),
-    ...quad(8, 12, 1, 1, 1.8),
-    ...quad(10, 21, 1, 1, 1.8),
-    ...pair(30, 0, 1, 1, 1.8),
-    ...pair(0, 10, 1, 1, 1.8),
+    ...quad(18.7, 6.5, 1, 1, 1.6),
+    ...quad(8, 12, 1, 1, 1.6),
+    ...quad(10, 21, 1, 1, 1.6),
+    ...pair(30, 0, 1, 1, 1.6),
+    ...pair(0, 10, 1, 1, 1.6),
   ],
   spawns: [
     { x: -36, z: -24 }, { x: 36, z: 24 }, { x: -36, z: 24 }, { x: 36, z: -24 },

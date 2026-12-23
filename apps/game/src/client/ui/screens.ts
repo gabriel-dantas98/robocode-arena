@@ -1,0 +1,181 @@
+/** Telas de menu. Cada função devolve um elemento; quem monta é o App. */
+import { BOT_LEVELS, CLASSES, CLASS_IDS, COLORS, MODES, TEAMS, type BotLevel, type ModeId } from "../../shared/content";
+import type { EndMsg, Profile, PublicMember, RoomConfig, RoomMsg } from "../../shared/protocol";
+import type { Options } from "../store";
+import { el } from "./dom";
+
+type Fn = () => void;
+const btn = (label: string, onclick: Fn, o: Record<string, unknown> = {}) => el("button", { type: "button", cls: "btn", onclick, k: label, ...o }, label);
+const back = (f: Fn, label = "Voltar") => btn(label, f, { cls: "btn ghost" });
+
+export function choice<T extends string | number>(name: string, value: T, items: { v: T; label: string }[], set: (v: T) => void, disabled = false) {
+  return el("div", { cls: "choice", role: "group", "aria-label": name },
+    items.map((i) => el("button", {
+      type: "button", "aria-pressed": String(i.v === value), disabled, k: `${name}:${i.v}`, onclick: () => set(i.v),
+    }, i.label)));
+}
+const field = (label: string, control: Node, hint?: string) => el("div", { cls: "field" }, el("span", { cls: "label" }, label), control, hint && el("small", {}, hint));
+
+const logo = () => el("h1", { cls: "logo" }, el("span", {}, "Robocode"), el("b", {}, "Arena"));
+
+export const title = (go: Fn) => el("section", { cls: "screen title", onclick: go }, logo(), el("p", { cls: "press" }, "Pressione qualquer tecla"));
+
+export function menu(a: { quick: Fn; create: Fn; join: Fn; train: Fn; garage: Fn; options: Fn }, me: Profile) {
+  const item = (label: string, text: string, f: Fn, o = {}) =>
+    el("button", { type: "button", cls: "item", onclick: f, k: label, ...o }, el("b", {}, label), el("span", {}, text));
+  return el("section", { cls: "screen menu" }, logo(),
+    el("nav", {},
+      item("Jogo rápido", "Entra numa partida agora", a.quick, { autofocus: true, cls: "item main" }),
+      item("Criar sala", "Convide o time por link", a.create),
+      item("Entrar com código", "Alguém já criou a sala", a.join),
+      item("Treino", "Só você contra bots", a.train),
+      item("Garagem", me.name ? `${me.name}, de ${CLASSES[me.cls].name}` : "Escolha tanque, cor e nick", a.garage),
+      item("Opções", "Vídeo, som e acessibilidade", a.options),
+      el("a", { cls: "item classic", href: "/classic", k: "classic" }, el("b", {}, "Robocode Clássico"), el("span", {}, "Programe seu bot e assista"))),
+  );
+}
+
+export function garage(me: Profile, o: { done: (p: Profile) => void; back: Fn; preview: (p: Profile) => void; action: string }) {
+  const p = { ...me };
+  const name = el("input", { cls: "text", value: p.name, maxlength: 16, placeholder: "Seu nick", "aria-label": "Nick", autocomplete: "off", spellcheck: "false", k: "name" });
+  const error = el("p", { cls: "error", role: "alert" });
+  const detail = el("div", { cls: "detail" }), classes = el("div", { cls: "classes" }), colors = el("div", { cls: "colors", role: "group", "aria-label": "Cor" });
+  const bar = (label: string, v: number, max: number, text: string) =>
+    el("div", { cls: "stat" }, el("span", {}, label), el("i", {}, el("b", { style: `width:${(v / max) * 100}%` })), el("em", {}, text));
+  const draw = () => {
+    const c = CLASSES[p.cls], n = (v: number) => v.toLocaleString("pt-BR");
+    detail.replaceChildren(
+      el("p", { cls: "blurb" }, c.blurb),
+      bar("Vida", c.hp, 160, n(c.hp)), bar("Velocidade", c.speed, 13, n(c.speed)),
+      bar("Dano por segundo", c.damage / c.fireInterval, 56, n(Math.round(c.damage / c.fireInterval))),
+      bar("Alcance do tiro", c.bulletSpeed, 52, `${c.bounces} ricochete${c.bounces > 1 ? "s" : ""}`),
+      el("p", { cls: "ability" }, el("b", {}, c.ability.name), ` ${c.ability.text} Recarga de ${c.ability.cooldown} s.`));
+    for (const b of classes.children) b.setAttribute("aria-pressed", String((b as HTMLElement).dataset.id === p.cls));
+    for (const b of colors.children) b.setAttribute("aria-pressed", String((b as HTMLElement).dataset.id === p.color));
+    o.preview(p);
+  };
+  classes.append(...CLASS_IDS.map((id) => el("button", { type: "button", "data-id": id, onclick: () => { p.cls = id; draw(); } }, el("b", {}, CLASSES[id].name), el("span", {}, CLASSES[id].role))));
+  colors.append(...COLORS.map((c, i) => el("button", { type: "button", "data-id": c, style: `--c:${c}`, "aria-label": `Cor ${i + 1}`, onclick: () => { p.color = c; draw(); } })));
+  draw();
+  const submit = () => {
+    p.name = name.value.trim();
+    if ([...p.name].length < 2) { error.textContent = "O nick precisa ter pelo menos 2 letras."; name.focus(); return; }
+    o.done(p);
+  };
+  return el("section", { cls: "screen side" }, el("h2", {}, "Garagem"),
+    el("form", { onsubmit: (e: Event) => { e.preventDefault(); submit(); } },
+      field("Nick", name), error, classes, detail, field("Cor", colors),
+      el("div", { cls: "row" }, el("button", { type: "submit", cls: "btn main" }, o.action), back(o.back))));
+}
+
+export function join(o: { go: (code: string) => void; back: Fn }) {
+  const input = el("input", { cls: "text code", maxlength: 5, placeholder: "ABCDE", "aria-label": "Código da sala", autocomplete: "off", spellcheck: "false", autofocus: true });
+  return el("section", { cls: "screen side" }, el("h2", {}, "Entrar com código"),
+    el("form", { onsubmit: (e: Event) => { e.preventDefault(); const c = input.value.trim().toUpperCase(); if (c.length === 5) o.go(c); else input.focus(); } },
+      field("Código da sala", input, "São 5 letras ou números. Quem criou a sala vê o código na tela."),
+      el("div", { cls: "row" }, el("button", { type: "submit", cls: "btn main" }, "Entrar"), back(o.back))));
+}
+
+export function train(level: BotLevel, o: { set: (l: BotLevel) => void; go: Fn; back: Fn }) {
+  const text = {
+    intern: "Atiram devagar e erram bastante. Bom para aprender os controles.",
+    mid: "Antecipam seu movimento e disputam os power-ups.",
+    senior: "Desviam de tiros, recuam para se curar e usam habilidades.",
+  }[level];
+  return el("section", { cls: "screen side" }, el("h2", {}, "Treino"),
+    field("Nível dos bots", choice("Nível", level, (Object.keys(BOT_LEVELS) as BotLevel[]).map((v) => ({ v, label: BOT_LEVELS[v].name })), o.set), text),
+    controlsHelp(),
+    el("div", { cls: "row" }, btn("Começar", o.go, { cls: "btn main", autofocus: true }), back(o.back)));
+}
+const controlsHelp = () => {
+  const r = (a: string, k: string, p: string) => el("tr", {}, el("th", { scope: "row" }, a), el("td", {}, k), el("td", {}, p));
+  return el("table", { cls: "keys" }, el("thead", {}, el("tr", {}, el("td"), el("th", { scope: "col" }, "Teclado e mouse"), el("th", { scope: "col" }, "Controle"))),
+    el("tbody", {}, r("Mover", "WASD", "Analógico esquerdo"), r("Mirar", "Mouse", "Analógico direito"), r("Atirar", "Botão esquerdo", "RT"),
+      r("Dash", "Espaço", "A"), r("Habilidade", "Botão direito ou E", "LB"), r("Placar", "Tab", "Select")));
+};
+
+export function options(v: Options, o: { set: (p: Partial<Options>) => void; back: Fn; fullscreen: Fn }) {
+  const slider = (label: string, key: "master" | "music" | "sfx") => {
+    const out = el("output", {}, `${v[key]}%`);
+    return field(label, el("div", { cls: "slider" }, el("input", {
+      type: "range", min: 0, max: 100, value: v[key], "aria-label": label,
+      oninput: (e: Event) => { const n = +(e.target as HTMLInputElement).value; out.textContent = `${n}%`; o.set({ [key]: n }); },
+    }), out));
+  };
+  const flag = (label: string, key: "shake" | "calm" | "fps", hint?: string) =>
+    field(label, choice(label, v[key] ? 1 : 0, [{ v: 0, label: "Não" }, { v: 1, label: "Sim" }], (n) => o.set({ [key]: !!n })), hint);
+  return el("section", { cls: "screen side" }, el("h2", {}, "Opções"),
+    field("Qualidade", choice("Qualidade", v.quality, [{ v: "low", label: "Baixa" }, { v: "medium", label: "Média" }, { v: "high", label: "Alta" }], (quality) => o.set({ quality }))),
+    slider("Volume geral", "master"), slider("Música", "music"), slider("Efeitos", "sfx"),
+    flag("Tremor de câmera", "shake"), flag("Reduzir clarões", "calm"), flag("Mostrar FPS", "fps"),
+    el("div", { cls: "row" }, btn("Tela cheia", o.fullscreen), back(o.back)));
+}
+
+export type RoomActions = {
+  start: Fn; ready: (on: boolean) => void; team: (t: number) => void; cfg: (c: Partial<RoomConfig>) => void;
+  garage: Fn; leave: Fn; copy: (link: string) => void;
+};
+export function room(r: RoomMsg, me: number, a: RoomActions) {
+  const boss = r.owner === me, humans = r.members.filter((m) => !m.bot), mine = humans.find((m) => m.id === me);
+  const link = `${location.origin}/g/${r.code}`;
+  const person = (m: PublicMember) => el("li", { cls: m.on ? "" : "off" },
+    el("i", { style: `background:${m.color}` }), el("b", {}, m.name), el("span", {}, CLASSES[m.cls].name),
+    el("em", {}, !m.on ? "Reconectando" : m.id === r.owner ? "Dono" : m.ready ? "Pronto" : "Aguardando"));
+  const bots = Math.max(0, Math.max(2, r.fill) - humans.length);
+  const list = r.mode === "teams"
+    ? el("div", { cls: "teams" }, TEAMS.map((t, i) => el("div", { style: `--c:${t.color}` },
+      el("h3", {}, `Time ${t.name}`), el("ul", { cls: "people" }, humans.filter((m) => m.team === i).map(person)),
+      mine && mine.team !== i && btn(`Ir para ${t.name}`, () => a.team(i), { cls: "btn small" }))))
+    : el("ul", { cls: "people" }, humans.map(person));
+  const others = humans.filter((m) => m.id !== r.owner && m.on);
+  return el("section", { cls: "screen room" },
+    el("header", {}, el("h2", {}, "Sala ", el("span", { cls: "roomcode", "data-testid": "code" }, r.code)), btn("Copiar link de convite", () => a.copy(link), { cls: "btn small" })),
+    el("div", { cls: "cols" },
+      el("div", {}, el("h3", {}, `Jogadores (${humans.length} de 12)`), list,
+        el("p", { cls: "note" }, bots ? `${bots} ${bots > 1 ? "bots completam" : "bot completa"} a partida.` : "Sem bots nesta partida.")),
+      el("div", { cls: "cfg" }, el("h3", {}, boss ? "Partida" : "Partida (definida pelo dono)"),
+        field("Modo", choice("Modo", r.mode, (Object.keys(MODES) as ModeId[]).map((v) => ({ v, label: MODES[v].name })), (mode) => a.cfg({ mode }), !boss), MODES[r.mode].text),
+        field("Total de tanques", choice("Total", r.fill, [0, 4, 6, 8, 10, 12].map((v) => ({ v, label: v ? String(v) : "Só pessoas" })), (fill) => a.cfg({ fill }), !boss)),
+        field("Nível dos bots", choice("Nível", r.level, (Object.keys(BOT_LEVELS) as BotLevel[]).map((v) => ({ v, label: BOT_LEVELS[v].name })), (level) => a.cfg({ level }), !boss)),
+        field("Jogo rápido", choice("Jogo rápido", r.pub ? 1 : 0, [{ v: 0, label: "Sala privada" }, { v: 1, label: "Sala aberta" }], (n) => a.cfg({ pub: !!n }), !boss), r.pub ? "Qualquer colega pode cair aqui pelo Jogo rápido." : "Só entra quem tem o link ou o código."))),
+    el("div", { cls: "row" },
+      boss ? btn("Iniciar partida", a.start, { cls: "btn main", autofocus: true })
+        : btn(mine?.ready ? "Cancelar pronto" : "Estou pronto", () => a.ready(!mine?.ready), { cls: "btn main", autofocus: true, k: "ready" }),
+      btn("Trocar tanque", a.garage), back(a.leave, "Sair da sala"),
+      boss && others.length > 0 && el("span", { cls: "note" }, `${others.filter((m) => m.ready).length} de ${others.length} prontos`)));
+}
+
+export function outcome(e: EndMsg, me: number): { won: boolean | null; text: string } {
+  if (e.winner < 0) return { won: null, text: "Empate" };
+  const mine = e.rows.find((r) => r.id === me);
+  const won = e.mode === "teams" ? mine?.team === e.winner : e.winner === me;
+  return { won, text: won ? "Vitória" : "Derrota" };
+}
+export function result(e: EndMsg, me: number, o: { room: Fn; leave: Fn }) {
+  const res = outcome(e, me), who = e.highlight && e.rows.find((r) => r.id === e.highlight!.id);
+  const winner = e.rows.find((r) => r.id === e.winner);
+  const sub = e.mode === "teams" ? `${TEAMS[0].name} ${e.teamScore[0]} a ${e.teamScore[1]} ${TEAMS[1].name}`
+    : winner ? (winner.id === me ? `Você fez ${winner.score} pontos` : `${winner.name} venceu com ${winner.score} pontos`) : "Ninguém desempatou na prorrogação";
+  return el("section", { cls: `screen result ${res.won ? "won" : ""}` },
+    el("h2", { "data-testid": "outcome" }, res.text), el("p", { cls: "sub" }, sub),
+    e.highlight && who && el("div", { cls: "medal" }, el("i", { style: `background:${who.color}` }), el("div", {}, el("b", {}, e.highlight.title), el("span", {}, `${who.name}: ${e.highlight.text}`))),
+    el("div", { cls: "scroll" }, el("table", { cls: "scores" },
+      el("thead", {}, el("tr", {}, ["Jogador", "Pontos", "Elim.", "Mortes", "Assist.", "Dano", "Precisão"].map((h) => el("th", { scope: "col" }, h)))),
+      el("tbody", {}, e.rows.map((r) => el("tr", { cls: r.id === me ? "me" : "" },
+        el("td", {}, el("i", { style: `background:${e.mode === "teams" ? TEAMS[r.team].color : r.color}` }), r.name),
+        [r.score, r.kills, r.deaths, r.assists, r.dealt, `${Math.round(r.accuracy * 100)}%`].map((v) => el("td", {}, v))))))),
+    el("div", { cls: "row" }, btn("Voltar à sala", o.room, { cls: "btn main", autofocus: true }), back(o.leave, "Sair para o menu")));
+}
+
+export function pause(cls: Profile["cls"], o: { resume: Fn; options: Fn; leave: Fn; abort: Fn | null; swap: (c: Profile["cls"]) => void }) {
+  return el("section", { cls: "screen pause", role: "dialog", "aria-label": "Menu da partida" }, el("h2", {}, "Menu"),
+    el("p", { cls: "note" }, "A partida continua enquanto este menu está aberto."),
+    btn("Continuar", o.resume, { cls: "btn main", autofocus: true }),
+    field("Trocar de tanque", choice("Tanque", cls, CLASS_IDS.map((v) => ({ v, label: CLASSES[v].name })), o.swap), "Vale a partir do próximo renascimento."),
+    btn("Opções", o.options), o.abort && btn("Encerrar partida para todos", o.abort), back(o.leave, "Sair da partida"));
+}
+
+export const message = (head: string, text: string, actions: { label: string; go: Fn }[]) =>
+  el("section", { cls: "screen dialog", role: "alertdialog", "aria-label": head }, el("h2", {}, head), el("p", {}, text),
+    el("div", { cls: "row" }, actions.map((a, i) => btn(a.label, a.go, i ? { cls: "btn ghost" } : { cls: "btn main", autofocus: true }))));
+export const waiting = (text: string, cancel: Fn) => el("section", { cls: "screen dialog" }, el("div", { cls: "spinner" }), el("p", {}, text), back(cancel, "Cancelar"));
