@@ -18,3 +18,4 @@ data/lab/
 vendor/tank-royale-viewer/node_modules/
 vendor/tank-royale-viewer/dist/
 vendor/
+apps/game/dist/
