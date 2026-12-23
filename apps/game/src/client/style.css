@@ -62,7 +62,7 @@ small, .note { color: var(--soft); font-size: 15px; }
 
 .choice { display: flex; flex-wrap: wrap; gap: 4px; }
 .choice button { padding: 9px 15px; border: 2px solid var(--line); border-radius: 4px; background: #141d26; cursor: pointer; }
-.choice button:hover:not(:disabled) { background: #22313e; }
+.choice button:hover:not(:disabled, [aria-pressed="true"]) { background: #22313e; }
 .choice [aria-pressed="true"] { background: #e9f1f6; border-color: #e9f1f6; color: #0b1218; font-weight: 600; }
 .choice button:disabled { cursor: default; }
 .choice button:disabled[aria-pressed="false"] { opacity: .45; }
@@ -114,7 +114,7 @@ table { border-collapse: collapse; width: 100%; }
 
 /* ── resultado, pausa e avisos ── */
 .result { right: auto; width: min(760px, 100%); background: linear-gradient(90deg, #0a1016fa 84%, #0a101600); padding-right: clamp(40px, 7vw, 100px); }
-.result h2 { font-size: clamp(56px, 11vh, 104px); margin: 0; color: var(--soft); }
+.result h2 { font-size: clamp(48px, 9vh, 96px); margin: 0; color: var(--soft); }
 .result.won h2 { color: var(--main); }
 .sub { font-size: 21px; margin: 6px 0 20px; }
 .medal { display: flex; align-items: center; gap: 14px; padding: 12px 16px; margin-bottom: 20px; background: #1b2833; }
@@ -122,7 +122,11 @@ table { border-collapse: collapse; width: 100%; }
 .medal b, .medal span { display: block; }
 .medal b { font-size: 20px; }
 .medal span { color: var(--soft); }
-.scroll { overflow-x: auto; }
+.result { display: flex; flex-direction: column; overflow: hidden; }
+.result .scroll { flex: 0 1 auto; min-height: 90px; overflow: auto; }
+.result thead { position: sticky; top: 0; background: #0a1016; }
+/* Os botões continuam à vista quando a tela rola. */
+.side > .row { position: sticky; bottom: calc(-1 * clamp(20px, 5vh, 56px)); margin-bottom: calc(-1 * clamp(20px, 5vh, 56px)); padding: 14px 0; background: #0a1016; }
 .scores { font-variant-numeric: tabular-nums; font-size: 16px; }
 .scores th { text-align: right; color: var(--soft); font-weight: 400; font-size: 14px; padding: 4px 10px; }
 .scores td { text-align: right; padding: 6px 10px; border-top: 1px solid #ffffff17; }

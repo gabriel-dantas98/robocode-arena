@@ -116,8 +116,10 @@ export function createApp(o: Options) {
       idleTimeout: 30,
       open(ws) {
         sockets.add(ws);
+        const raw = (json: string) => { if (ws.readyState === WebSocket.OPEN) ws.send(json); };
         ws.data.conn = {
-          send: (m: ServerMsg) => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(m)); },
+          raw,
+          send: (m: ServerMsg) => raw(JSON.stringify(m)),
           buffered: () => ws.getBufferedAmount(),
           close: () => ws.close(1000),
         };

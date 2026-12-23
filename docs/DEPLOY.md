@@ -1,5 +1,58 @@
 # Deploy — Robocode Arena
 
+## Jogo completo com Docker Compose
+
+Requisitos: Docker com Compose 2.24 ou mais novo, 2 vCPUs e 4 GB de RAM. O jogo novo usa pouco; a memória é para as batalhas do Clássico.
+
+```bash
+docker compose up -d --build
+```
+
+| Serviço | Papel | Porta publicada |
+|---|---|---|
+| `gateway` | Caddy: junta os dois jogos em um endereço | 7610 |
+| `game` | Jogo novo | nenhuma |
+| `classic` | Robocode original, que executa bots enviados | nenhuma |
+
+Variáveis opcionais, no `.env`:
+
+| Variável | Padrão | Uso |
+|---|---|---|
+| `ARENA_PORT` | 7610 | Porta publicada |
+| `GAME_MAX_CONNECTIONS` | 40 | Pessoas conectadas ao mesmo tempo |
+| `GAME_MAX_ROOMS` | 20 | Salas abertas |
+| `GAME_MATCH_SECONDS` | 300 | Duração da partida |
+| `GAME_ALLOWED_ORIGINS` | vazio | Origens extras, separadas por vírgula. Só é preciso se um proxy seu trocar o cabeçalho `Host` |
+
+### HTTPS automático
+
+Com um domínio apontando para a máquina e as portas 80 e 443 livres:
+
+```bash
+ARENA_DOMAIN=arena.exemplo.com docker compose -f docker-compose.yml -f docker-compose.https.yml up -d --build
+```
+
+### Atrás de um proxy que você já tem
+
+Encaminhe para a porta 7610, preservando `Host` e permitindo WebSocket.
+
+### Operação
+
+- Saúde: `GET /api/game/health` mostra salas, conexões e tempo de simulação. `tickMsP99` deve ficar abaixo de 8.
+- Logs em JSON: `docker compose logs -f game`.
+- Só o jogo novo, sem o Clássico: `docker compose up -d --build gateway game`.
+- Reiniciar o `game` encerra as partidas em andamento. Nada é gravado em disco nesta versão.
+
+### Segurança
+
+Não há login: quem alcança a porta pode jogar. O `classic` **executa código enviado pelos usuários**. Mantenha o endereço na rede interna, em VPN ou atrás de um proxy com autenticação, e não o abra para a internet.
+
+---
+
+# Só o Clássico
+
+As opções abaixo usam apenas a imagem da raiz do repositório. O deploy no Railway não inclui o jogo novo.
+
 ## Realidade
 
 A engine é o **Battle Runner oficial**. Cada bot é um **processo OS** (Java/Node/Python/…).  
@@ -8,7 +61,7 @@ Por isso:
 | Target | Serve? | Por quê |
 |---|---|---|
 | Mac local + ngrok | ✅ workshop | o que já usamos |
-| VPS / Docker (1 máquina) | ✅ | processos no mesmo host |
+| VPS / Docker (1 máquina) | ✅ | é o serviço `classic` do Compose, acima |
 | Fly.io / Railway (VM) | ✅ possível | precisa RAM (≥2–4GB) |
 | Vercel / serverless | ❌ | sem spawn de bot JVM/Node persistente |
 | K8s multi-pod | ⚠️ difícil | bot paths + server precisam do mesmo host |
@@ -25,29 +78,6 @@ bun scripts/tunnel.ts   # ngrok → PUBLIC_URL
 Projetor: `http://127.0.0.1:7610` · players: URL do tunnel.
 
 Parar: `bash scripts/stop.sh`
-
-## Opção 1 — Docker Compose (VPS)
-
-Máquina: Ubuntu 22.04+, **≥4GB RAM**, portas 7610 (e 80/443 se proxy).
-
-```bash
-git clone git@github.com:gabriel-dantas98/robocode-arena.git
-cd robocode-arena
-docker compose up -d --build
-# UI: http://<IP>:7610
-```
-
-Volumes: uploads em `arena-uploads`. Logs: `docker compose logs -f`.
-
-Proxy (Caddy exemplo):
-
-```caddy
-arena.seudominio.com {
-  reverse_proxy localhost:7610
-}
-```
-
-Set `PUBLIC_URL=https://arena.seudominio.com` no compose pra link da sala bater.
 
 ## Opção 2 — Railway (smoke verified)
 

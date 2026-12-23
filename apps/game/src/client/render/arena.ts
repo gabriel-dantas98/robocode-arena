@@ -348,7 +348,7 @@ export class ArenaView {
       const heavy = owner?.cls === "techdebt" ? 1.7 : owner?.cls === "segfault" ? 0.9 : 1.15;
       quat.setFromAxisAngle(UP, -Math.atan2(b.vz, b.vx));
       this.bullets.setMatrixAt(n, m4.compose(v3.set(b.x, 0.9, b.z), quat, scl.set(0.35 + speed * 0.018, heavy, heavy)));
-      this.bullets.setColorAt(n++, col.set(owner?.color ?? "#ffffff").lerp(WHITE, 0.3).multiplyScalar(1.9));
+      this.bullets.setColorAt(n++, col.set(owner?.color ?? "#ffffff").lerp(WHITE, 0.05).multiplyScalar(2.3));
     }
     for (let i = n; i < this.bullets.count; i++) this.bullets.setMatrixAt(i, HIDDEN);
     this.bullets.instanceMatrix.needsUpdate = true;

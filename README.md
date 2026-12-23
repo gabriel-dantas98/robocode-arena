@@ -1,6 +1,75 @@
 # Robocode Arena
 
-Lobby local para dinâmicas de time com [Robocode Tank Royale](https://robocode.dev/).
+Jogo de tanques 3D multiplayer no navegador, hospedado pelo seu time com containers. Seus colegas abrem o link e jogam, sem instalar nada.
+
+```bash
+docker compose up -d --build
+```
+
+Abra **http://localhost:7610**. Para jogar com o time, use o IP ou o domínio da máquina no lugar de `localhost`.
+
+| Endereço | O que é |
+|---|---|
+| `/` | Jogo novo: mata-mata solo e em times, até 12 por sala, com bots |
+| `/g/CODIGO` | Convite direto para uma sala |
+| `/classic` | Robocode original: programe um bot e assista à batalha |
+| `/lab` | Editor do Clássico, para criar e testar bots |
+
+## Como jogar
+
+| Ação | Teclado e mouse | Controle |
+|---|---|---|
+| Mover | WASD ou setas | Analógico esquerdo |
+| Mirar | Mouse | Analógico direito |
+| Atirar | Botão esquerdo | RT |
+| Dash | Espaço | A |
+| Habilidade | Botão direito ou E | LB |
+| Placar / Menu | Tab / Esc | Select / Start |
+
+- **Segfault:** rápido e frágil. *Ponteiro Nulo* teleporta até 8 m.
+- **Stack Overflow:** longo alcance. *Copia e Cola* triplica o próximo disparo.
+- **Tech Debt:** lento e resistente. *Legado* reduz o dano em 60% por 3 s.
+
+Os tiros ricocheteiam nas paredes, inclusive contra você. As caixas de papelão quebram.
+
+## Desenvolvimento do jogo
+
+```bash
+cd apps/game
+bun install
+bun run dev:server   # API e WebSocket em :7620
+bun run dev:client   # em outro terminal; abra http://localhost:7621
+```
+
+```bash
+bun run check && bun run test
+```
+
+| Pasta | Conteúdo |
+|---|---|
+| `src/shared` | Regras, mapas, balanceamento (`content.ts`), bots e protocolo. Roda no servidor e no navegador |
+| `src/server` | Salas, HTTP e WebSocket. O servidor decide movimento, tiros e placar |
+| `src/client` | Three.js, predição, som sintetizado e telas |
+
+Testes no navegador, com uma partida curta no servidor:
+
+```bash
+cd apps/game && bun run build && GAME_MATCH_SECONDS=20 bun run start
+```
+
+```bash
+cd e2e && bun install && GAME_ONLY=1 LOBBY_URL=http://127.0.0.1:7620 bunx playwright test game
+```
+
+Teste de carga com 40 clientes: `bun run load` em `apps/game`, com o servidor no ar.
+
+Design e próximas etapas: [spec](docs/superpowers/specs/2026-12-23-arena-jogo-base-design.md). Hospedagem: [docs/DEPLOY.md](docs/DEPLOY.md).
+
+---
+
+# Robocode Clássico
+
+Lobby para dinâmicas de time com [Robocode Tank Royale](https://robocode.dev/). Os comandos abaixo rodam só o Clássico.
 
 **Contrato:** a partida roda 100% na engine oficial (`robocode-tankroyale-runner` 1.0.2). Nossa abstração é só lobby (sala, nick, cor, **chassis visual**, zip, ready/play) + observer no browser para o projetor. Chassis **não** altera física — é skin.
 
@@ -140,7 +209,7 @@ bun scripts/record-match.ts
 ```bash
 cd e2e && bun install && bunx playwright install chromium
 # engine+lobby up
-LOBBY_URL=http://127.0.0.1:7610 bunx playwright test
+LOBBY_URL=http://127.0.0.1:7610 bunx playwright test lobby lab
 ```
 
 Artefatos: `e2e/artifacts/`.
@@ -174,7 +243,7 @@ Ver **[docs/DEPLOY.md](./docs/DEPLOY.md)**.
 
 Resumo:
 - **Workshop:** `bash scripts/dev.sh` + `bun scripts/tunnel.ts` (ngrok)
-- **VPS:** `docker compose up -d --build` → `:7610`
+- **VPS:** `docker compose up -d --build` → jogo novo em `:7610`, Clássico em `:7610/classic`
 - **Railway (smoke):** https://arena-production-1bcf.up.railway.app — ver `docs/DEPLOY.md` Opção 2
 - **Não** roda em Vercel/serverless (bots = processos OS no mesmo host da engine)
 

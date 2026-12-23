@@ -229,7 +229,7 @@ Não há autenticação nesta etapa: quem alcança a porta pode jogar. Convém d
 | Integração | Clientes WebSocket reais: entrar, jogar, cair, reconectar, trocar de dono e sala cheia |
 | Rede | Predição converge com 100 ms de latência, 20 ms de variação e 2% de mensagens atrasadas em 200 ms |
 | E2E | Playwright com dois navegadores, da sala ao resultado. Os testes atuais passam a usar `/classic` |
-| Carga | 40 clientes em 4 salas por 5 min, com p99 do tick abaixo de 8 ms |
+| Carga | 40 clientes em 4 salas por 5 min, com p99 do tick abaixo de 8 ms (`bun scripts/load.ts URL 300`) |
 
 Uma opção de teste permite encurtar a duração da partida.
 

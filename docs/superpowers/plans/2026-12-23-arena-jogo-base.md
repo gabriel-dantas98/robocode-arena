@@ -31,12 +31,12 @@ class Predictor { push(input); reconcile(me, ack) } ; class Interpolator { add(s
 
 ## Tarefas
 
-- [ ] 1. Conteúdo, simulação e testes de regras (`shared/content.ts`, `shared/sim.ts`)
-- [ ] 2. Bots e teste de partidas completas (`shared/bots.ts`)
-- [ ] 3. Protocolo, salas, servidor e testes com WebSocket real (`shared/protocol.ts`, `server/*`)
-- [ ] 4. Predição e interpolação, com teste de rede ruim (`client/predict.ts`, `client/net.ts`)
-- [ ] 5. Renderização, efeitos, áudio e entrada (`client/render/*`, `client/audio.ts`, `client/input.ts`)
-- [ ] 6. Telas, HUD e fluxo (`client/ui/*`, `client/main.ts`)
-- [ ] 7. Rota `/classic`, Dockerfile, Compose, Caddy
-- [ ] 8. E2E com dois navegadores, revisão visual por capturas, teste de carga
-- [ ] 9. README e DEPLOY
+- [x] 1. Conteúdo, simulação e testes de regras (`shared/content.ts`, `shared/sim.ts`)
+- [x] 2. Bots e teste de partidas completas (`shared/bots.ts`)
+- [x] 3. Protocolo, salas, servidor e testes com WebSocket real (`shared/protocol.ts`, `server/*`)
+- [x] 4. Predição e interpolação, com teste de rede ruim (`client/predict.ts`, `client/net.ts`)
+- [x] 5. Renderização, efeitos, áudio e entrada (`client/render/*`, `client/audio.ts`, `client/input.ts`)
+- [x] 6. Telas, HUD e fluxo (`client/ui/*`, `client/main.ts`)
+- [x] 7. Rota `/classic`, Dockerfile, Compose, Caddy
+- [x] 8. E2E com dois navegadores, revisão visual por capturas, teste de carga
+- [x] 9. README e DEPLOY

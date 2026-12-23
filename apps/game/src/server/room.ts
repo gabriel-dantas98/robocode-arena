@@ -6,11 +6,11 @@ import {
 import {
   encodeBody, encodeScores, encodeShared,
   type ClientMsg, type EndMsg, type Phase, type Profile, type PublicMember, type ResultRow, type RoomConfig,
-  type ServerMsg,
+  type ServerMsg, type SharedSnap, type SnapMsg,
 } from "../shared/protocol";
 import { addTank, createState, idleInput, removeTank, step, type Input, type SimEvent, type State, type Tank } from "../shared/sim";
 
-export type Conn = { send(msg: ServerMsg): void; buffered(): number; close(): void };
+export type Conn = { send(msg: ServerMsg): void; raw(json: string): void; buffered(): number; close(): void };
 export type Member = Profile & {
   id: number; token: string; team: number; ready: boolean; conn: Conn | null;
   queue: Input[]; last: Input; ack: number;
@@ -267,15 +267,17 @@ export class Room {
   }
   private sendSnapshots() {
     const s = this.state!;
-    const shared = encodeShared(s);
+    // A parte comum é serializada uma vez e completada com os campos de cada jogador.
+    const shared = JSON.stringify(encodeShared(s)).slice(0, -1);
     const scores = encodeScores(s), key = JSON.stringify(scores);
     for (const m of this.members.values()) {
       if (!m.conn || m.conn.buffered() > MAX_BUFFER) continue;
       const t = s.tanks.find((x) => x.id === m.id);
-      m.conn.send({
-        ...shared, a: m.ack, me: t ? encodeBody(t) : null, w: t && !t.alive ? Math.round(t.respawnT * 10) / 10 : 0,
+      const own: Omit<SnapMsg, keyof SharedSnap> = {
+        a: m.ack, me: t ? encodeBody(t) : null, w: t && !t.alive ? Math.round(t.respawnT * 10) / 10 : 0,
         ...(m.scores !== key && { S: scores }), ...(m.events.length && { E: m.events }),
-      });
+      };
+      m.conn.raw(`${shared},${JSON.stringify(own).slice(1)}`);
       m.scores = key;
       m.events = [];
     }
