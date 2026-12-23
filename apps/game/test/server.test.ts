@@ -133,8 +133,9 @@ describe("salas", () => {
     const at = [tank.x, tank.z];
     for (let k = 0; k < 60 * 4; k++) room.tick();
     expect(Math.hypot(tank.x - at[0], tank.z - at[1])).toBeLessThan(3);
-    for (let k = 0; k < 60 * 6; k++) room.tick();
-    expect(Math.hypot(tank.x - at[0], tank.z - at[1])).toBeGreaterThan(3);
+    let far = 0; // o bot anda em zigue-zague: vale a maior distância, não a final
+    for (let k = 0; k < 60 * 6; k++) { room.tick(); far = Math.max(far, Math.hypot(tank.x - at[0], tank.z - at[1])); }
+    expect(far).toBeGreaterThan(3);
     for (let k = 0; k < 60 * 22; k++) room.tick();
     expect(room.members.size).toBe(0);
     for (let k = 0; k < 60 * 30; k++) room.tick();
