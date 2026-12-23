@@ -1,6 +1,6 @@
 # Arena: jogo base (etapa 1)
 
-Status: aguardando revisão. O design geral foi aprovado em 2026-12-23.
+Status: aprovada em 2026-12-23.
 
 ## Objetivo
 
@@ -163,7 +163,7 @@ Tudo fica em `apps/game`, em TypeScript.
 | `shared/sim` | Simulação pura: `step(state, inputs, dt)`. Sem DOM, rede ou relógio | `shared/content` |
 | `shared/content` | Classes, mapas, modos e balanceamento, só dados | — |
 | `shared/protocol` | Tipos, validação e serialização das mensagens | — |
-| `server/bots` | Converte o estado visível em entrada de jogador | `sim`, `content` |
+| `shared/bots` | Converte o estado visível em entrada de jogador | `sim`, `content` |
 | `server/room` | Ciclo da sala, jogadores, bots, reconexão | `sim`, `bots`, `protocol` |
 | `server/index` | HTTP, WebSocket, arquivos estáticos, saúde | `room`, `protocol` |
 | `client/net` | Conexão, predição, reconciliação, interpolação | `sim`, `protocol` |

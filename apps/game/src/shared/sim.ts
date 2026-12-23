@@ -1,0 +1,508 @@
+/**
+ * Simulação pura e determinística: sem DOM, rede, relógio ou Math.random.
+ * O servidor roda `step`; o cliente reusa `controlTank` para prever o próprio tanque.
+ */
+import {
+  CLASSES, DT, MAPS, MODES, RULES,
+  type Box, type ClassId, type MapDef, type ModeId, type PickupKind,
+} from "./content";
+
+/** Ângulos: 0 aponta para +x, crescendo em direção a +z. */
+export type Input = {
+  seq: number;
+  mx: number;
+  mz: number;
+  aim: number;
+  /** Distância até o ponto mirado. */
+  dist: number;
+  fire: boolean;
+  dash: boolean;
+  ability: boolean;
+};
+export const idleInput = (aim = 0): Input =>
+  ({ seq: 0, mx: 0, mz: 0, aim, dist: 8, fire: false, dash: false, ability: false });
+
+/** Parte do tanque que o cliente consegue prever. */
+export type Body = {
+  cls: ClassId;
+  alive: boolean;
+  x: number; z: number; vx: number; vz: number;
+  body: number; turret: number;
+  fireCd: number;
+  dashT: number; dashCd: number; dashX: number; dashZ: number;
+  abilityCd: number;
+  armorT: number; overT: number; protT: number;
+  shield: number; shieldT: number;
+  triple: boolean;
+};
+export type Tank = Body & {
+  id: number;
+  team: number;
+  hp: number;
+  respawnT: number;
+  score: number; kills: number; deaths: number; assists: number;
+  dealt: number; streak: number; bestStreak: number;
+  shots: number; hits: number;
+  hurtBy: { id: number; tick: number }[];
+};
+export type Bullet = {
+  id: number; owner: number; team: number; cls: ClassId;
+  x: number; z: number; vx: number; vz: number;
+  life: number; bounces: number; bounced: boolean;
+};
+export type SimEvent =
+  | { k: "shot"; id: number; x: number; z: number; a: number; n: number }
+  | { k: "bounce"; x: number; z: number }
+  | { k: "puff"; x: number; z: number }
+  | { k: "hit"; id: number; by: number; x: number; z: number; a: number; d: number }
+  | { k: "kill"; id: number; by: number; as: number[]; x: number; z: number }
+  | { k: "dash"; id: number; x: number; z: number }
+  | { k: "tp"; id: number; x: number; z: number; x2: number; z2: number }
+  | { k: "ability"; id: number }
+  | { k: "pickup"; id: number; i: number; kind: PickupKind }
+  | { k: "crate"; i: number }
+  | { k: "spawn"; id: number; x: number; z: number }
+  | { k: "overtime" };
+
+export type State = {
+  tick: number;
+  rng: number;
+  mode: ModeId;
+  map: string;
+  goal: number;
+  tanks: Tank[];
+  bullets: Bullet[];
+  nextBullet: number;
+  crates: { hp: number; t: number }[];
+  /** Segundos até o power-up voltar; 0 = disponível. */
+  pickups: number[];
+  teamScore: [number, number];
+  time: number;
+  overtime: boolean;
+  over: boolean;
+  /** Tanque (ffa) ou time vencedor; -1 = empate. */
+  winner: number;
+  events: SimEvent[];
+};
+export type World = { map: MapDef; crates: { hp: number }[] };
+export type Acts = { shots: number; dash: boolean; ability: boolean; tp: [number, number] | null };
+
+export function createState(o: { mode: ModeId; seed: number; duration?: number; goal?: number; map?: string }): State {
+  const map = MAPS[o.map ?? "datacenter"];
+  return {
+    tick: 0, rng: o.seed >>> 0, mode: o.mode, map: map.id, goal: o.goal ?? MODES[o.mode].goal,
+    tanks: [], bullets: [], nextBullet: 1,
+    crates: map.crates.map(() => ({ hp: RULES.crateHp, t: 0 })),
+    pickups: map.pickups.map(() => 0),
+    teamScore: [0, 0], time: o.duration ?? MODES[o.mode].duration,
+    overtime: false, over: false, winner: -1, events: [],
+  };
+}
+
+export function random(s: { rng: number }): number {
+  s.rng = (s.rng + 0x6d2b79f5) >>> 0;
+  let t = s.rng;
+  t = Math.imul(t ^ (t >>> 15), t | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+
+export const worldOf = (s: State): World => ({ map: MAPS[s.map], crates: s.crates });
+export const enemies = (a: { id: number; team: number }, b: { id: number; team: number }) =>
+  a.id !== b.id && (a.team < 0 || a.team !== b.team);
+export const angleDiff = (a: number, b: number) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
+
+// ───────────────────────── geometria ─────────────────────────
+
+function hitsBox(b: Box, x: number, z: number, r: number): boolean {
+  const dx = x - Math.max(b.x - b.hw, Math.min(x, b.x + b.hw));
+  const dz = z - Math.max(b.z - b.hd, Math.min(z, b.z + b.hd));
+  return dx * dx + dz * dz < r * r;
+}
+export function blocked(w: World, x: number, z: number, r: number): boolean {
+  const { hw, hd, walls, crates } = w.map;
+  if (Math.abs(x) > hw - r || Math.abs(z) > hd - r) return true;
+  for (const b of walls) if (hitsBox(b, x, z, r)) return true;
+  for (let i = 0; i < crates.length; i++) if (w.crates[i].hp > 0 && hitsBox(crates[i], x, z, r)) return true;
+  return false;
+}
+export function clearLine(w: World, x0: number, z0: number, x1: number, z1: number, r = 0.2): boolean {
+  const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, z1 - z0) / 0.5));
+  for (let i = 1; i < n; i++) {
+    const k = i / n;
+    if (blocked(w, x0 + (x1 - x0) * k, z0 + (z1 - z0) * k, r)) return false;
+  }
+  return true;
+}
+/** Empurra o círculo para fora de paredes e caixas. */
+export function collide(w: World, t: { x: number; z: number }, r: number): void {
+  const push = (b: Box) => {
+    const cx = Math.max(b.x - b.hw, Math.min(t.x, b.x + b.hw));
+    const cz = Math.max(b.z - b.hd, Math.min(t.z, b.z + b.hd));
+    let dx = t.x - cx, dz = t.z - cz;
+    const d2 = dx * dx + dz * dz;
+    if (d2 >= r * r) return;
+    if (d2 > 1e-9) {
+      const d = Math.sqrt(d2);
+      t.x = cx + (dx / d) * r;
+      t.z = cz + (dz / d) * r;
+      return;
+    }
+    // Centro dentro da caixa: sai pela face mais próxima.
+    const px = b.hw - Math.abs(t.x - b.x), pz = b.hd - Math.abs(t.z - b.z);
+    if (px < pz) t.x = b.x + (t.x >= b.x ? 1 : -1) * (b.hw + r);
+    else t.z = b.z + (t.z >= b.z ? 1 : -1) * (b.hd + r);
+  };
+  for (let pass = 0; pass < 2; pass++) {
+    for (const b of w.map.walls) push(b);
+    for (let i = 0; i < w.map.crates.length; i++) if (w.crates[i].hp > 0) push(w.map.crates[i]);
+    t.x = Math.max(r - w.map.hw, Math.min(w.map.hw - r, t.x));
+    t.z = Math.max(r - w.map.hd, Math.min(w.map.hd - r, t.z));
+  }
+}
+
+// ───────────────────────── tanques ─────────────────────────
+
+export function addTank(s: State, o: { id: number; cls: ClassId; team?: number }): Tank {
+  const t: Tank = {
+    id: o.id, cls: o.cls, team: s.mode === "teams" ? (o.team ?? 0) : -1,
+    alive: false, x: 0, z: 0, vx: 0, vz: 0, body: 0, turret: 0,
+    fireCd: 0, dashT: 0, dashCd: 0, dashX: 0, dashZ: 0, abilityCd: 0,
+    armorT: 0, overT: 0, protT: 0, shield: 0, shieldT: 0, triple: false,
+    hp: 0, respawnT: 0, score: 0, kills: 0, deaths: 0, assists: 0,
+    dealt: 0, streak: 0, bestStreak: 0, shots: 0, hits: 0, hurtBy: [],
+  };
+  s.tanks.push(t);
+  spawn(s, t);
+  return t;
+}
+export function removeTank(s: State, id: number): void {
+  s.tanks = s.tanks.filter((t) => t.id !== id);
+  s.bullets = s.bullets.filter((b) => b.owner !== id);
+}
+
+function spawn(s: State, t: Tank): void {
+  const map = MAPS[s.map];
+  let best = map.spawns[0], bestD = -Infinity;
+  for (const p of map.spawns) {
+    let near = 60;
+    let crowd = 0;
+    for (const o of s.tanks) {
+      if (o === t || !o.alive) continue;
+      const d = Math.hypot(o.x - p.x, o.z - p.z);
+      if (enemies(t, o)) near = Math.min(near, d);
+      if (d < 3) crowd = 100;
+    }
+    // No início da partida cada time nasce do seu lado.
+    const side = s.tick === 0 && t.team >= 0 && (p.x < 0 ? 0 : 1) !== t.team ? 200 : 0;
+    const score = near - crowd - side + random(s) * 0.5;
+    if (score > bestD) { bestD = score; best = p; }
+  }
+  const c = CLASSES[t.cls];
+  Object.assign(t, {
+    alive: true, x: best.x, z: best.z, vx: 0, vz: 0, hp: c.hp,
+    body: Math.atan2(-best.z, -best.x), turret: Math.atan2(-best.z, -best.x),
+    fireCd: 0, dashT: 0, dashCd: 0, abilityCd: 0, armorT: 0, overT: 0,
+    protT: RULES.protection, shield: 0, shieldT: 0, triple: false, respawnT: 0, hurtBy: [],
+  });
+  s.events.push({ k: "spawn", id: t.id, x: t.x, z: t.z });
+}
+
+const cool = (v: number) => (v > DT * 1.001 ? v - DT : 0);
+
+/** Avança um tick de controle de um tanque. Determinístico e sem efeitos fora de `t`. */
+export function controlTank(w: World, t: Body, i: Input): Acts {
+  const acts: Acts = { shots: 0, dash: false, ability: false, tp: null };
+  if (!t.alive) return acts;
+  const c = CLASSES[t.cls];
+  t.fireCd = cool(t.fireCd);
+  t.dashCd = cool(t.dashCd);
+  t.abilityCd = cool(t.abilityCd);
+  t.armorT = cool(t.armorT);
+  t.overT = cool(t.overT);
+  t.protT = cool(t.protT);
+  t.shieldT = cool(t.shieldT);
+  if (t.shieldT <= 0) t.shield = 0;
+  t.turret = i.aim;
+
+  let { mx, mz } = i;
+  const len = Math.hypot(mx, mz);
+  if (len > 1) { mx /= len; mz /= len; }
+  const moving = len > 0.05;
+
+  if (i.dash && t.dashCd <= 0 && t.dashT <= 0) {
+    t.dashX = moving ? i.mx / len : Math.cos(i.aim);
+    t.dashZ = moving ? i.mz / len : Math.sin(i.aim);
+    t.dashT = RULES.dashTime;
+    t.dashCd = RULES.dashCooldown;
+    acts.dash = true;
+  }
+  if (t.dashT > 0) {
+    t.vx = t.dashX * c.speed * RULES.dashSpeed;
+    t.vz = t.dashZ * c.speed * RULES.dashSpeed;
+    t.dashT = cool(t.dashT);
+  } else {
+    const k = Math.min(1, 12 * DT);
+    t.vx += (mx * c.speed - t.vx) * k;
+    t.vz += (mz * c.speed - t.vz) * k;
+  }
+
+  if (i.ability && t.abilityCd <= 0) {
+    if (t.cls === "segfault") {
+      const reach = Math.max(1, Math.min(RULES.teleportRange, i.dist));
+      const cx = Math.cos(i.aim), cz = Math.sin(i.aim);
+      let d = 0;
+      while (d + 0.25 <= reach && !blocked(w, t.x + cx * (d + 0.25), t.z + cz * (d + 0.25), c.radius)) d += 0.25;
+      if (d >= 1) {
+        acts.tp = [t.x, t.z];
+        t.x += cx * d;
+        t.z += cz * d;
+        acts.ability = true;
+      }
+    } else {
+      acts.ability = true;
+      if (t.cls === "techdebt") t.armorT = RULES.armorTime;
+      else t.triple = true;
+    }
+    if (acts.ability) t.abilityCd = c.ability.cooldown;
+  }
+
+  const px = t.x, pz = t.z;
+  // Subpassos evitam atravessar cantos durante o dash.
+  const n = Math.ceil((Math.hypot(t.vx, t.vz) * DT) / 0.4) || 1;
+  for (let k = 0; k < n; k++) {
+    t.x += (t.vx * DT) / n;
+    t.z += (t.vz * DT) / n;
+    collide(w, t, c.radius);
+  }
+  // A velocidade reflete o que a parede permitiu, para não "grudar" nela.
+  if (t.dashT <= 0) {
+    t.vx = (t.x - px) / DT;
+    t.vz = (t.z - pz) / DT;
+  }
+  if (moving) {
+    // O chassi aceita andar de ré: escolhe o giro mais curto.
+    const want = Math.atan2(mz, mx);
+    let d = angleDiff(want, t.body);
+    if (Math.abs(d) > Math.PI * 0.6) d = angleDiff(want + Math.PI, t.body);
+    t.body += Math.max(-9 * DT, Math.min(9 * DT, d));
+  }
+
+  if (i.fire && t.fireCd <= 0) {
+    t.fireCd = c.fireInterval * (t.overT > 0 ? RULES.overclockFactor : 1);
+    acts.shots = t.triple ? 3 : 1;
+    t.triple = false;
+    t.protT = 0;
+  }
+  return acts;
+}
+
+/** Separa dois tanques sobrepostos. `share` é a fração do empurrão aplicada em `a`. */
+export function separate(
+  a: { x: number; z: number; cls: ClassId }, b: { x: number; z: number; cls: ClassId }, share: number,
+): boolean {
+  const min = CLASSES[a.cls].radius + CLASSES[b.cls].radius;
+  let dx = a.x - b.x, dz = a.z - b.z;
+  let d = Math.hypot(dx, dz);
+  if (d >= min) return false;
+  if (d < 1e-6) { dx = 1; dz = 0; d = 1e-6; } else { dx /= d; dz /= d; }
+  const push = min - d;
+  a.x += dx * push * share; a.z += dz * push * share;
+  b.x -= dx * push * (1 - share); b.z -= dz * push * (1 - share);
+  return true;
+}
+
+// ───────────────────────── projéteis e dano ─────────────────────────
+
+/** Move o projétil; devolve false quando ele deve sumir. */
+function advance(s: State, w: World, b: Bullet, dist: number): boolean {
+  const speed = Math.hypot(b.vx, b.vz);
+  const n = Math.max(1, Math.ceil(dist / 0.3));
+  const h = dist / speed / n;
+  const r = RULES.bulletRadius;
+  for (let k = 0; k < n; k++) {
+    for (const axis of ["x", "z"] as const) {
+      const v = axis === "x" ? "vx" : "vz";
+      const old = b[axis];
+      b[axis] += b[v] * h;
+      if (!blocked(w, b.x, b.z, r)) continue;
+      const crate = w.map.crates.findIndex((c, i) => w.crates[i].hp > 0 && hitsBox(c, b.x, b.z, r));
+      b[axis] = old;
+      if (crate >= 0) {
+        const c = s.crates[crate];
+        c.hp -= CLASSES[b.cls].damage;
+        s.events.push({ k: "puff", x: b.x, z: b.z });
+        if (c.hp <= 0) {
+          c.hp = 0;
+          c.t = RULES.crateRespawn;
+          s.events.push({ k: "crate", i: crate });
+        }
+        return false;
+      }
+      if (b.bounces <= 0) {
+        s.events.push({ k: "puff", x: b.x, z: b.z });
+        return false;
+      }
+      b.bounces--;
+      b.bounced = true;
+      b[v] = -b[v];
+      s.events.push({ k: "bounce", x: b.x, z: b.z });
+    }
+    for (const t of s.tanks) {
+      if (!t.alive) continue;
+      if (t.id === b.owner ? !b.bounced : b.team >= 0 && t.team === b.team) continue;
+      const rr = CLASSES[t.cls].radius + r;
+      if ((t.x - b.x) ** 2 + (t.z - b.z) ** 2 < rr * rr) {
+        damage(s, t, CLASSES[b.cls].damage, b.owner, Math.atan2(b.vz, b.vx), b.x, b.z);
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+export function damage(s: State, t: Tank, amount: number, by: number, a = 0, x = t.x, z = t.z): void {
+  if (!t.alive || t.protT > 0 || s.over) return;
+  let d = t.armorT > 0 ? amount * RULES.armorFactor : amount;
+  const total = d;
+  const absorbed = Math.min(t.shield, d);
+  t.shield -= absorbed;
+  d -= absorbed;
+  t.hp -= d;
+  s.events.push({ k: "hit", id: t.id, by, x, z, a, d: Math.round(total) });
+  const attacker = s.tanks.find((o) => o.id === by);
+  if (attacker && attacker !== t) {
+    attacker.dealt += total;
+    attacker.hits++;
+    t.hurtBy = t.hurtBy.filter((h) => h.id !== by);
+    t.hurtBy.push({ id: by, tick: s.tick });
+  }
+  if (t.hp > 0) return;
+
+  t.hp = 0;
+  t.alive = false;
+  t.vx = t.vz = 0;
+  t.respawnT = RULES.respawn;
+  t.deaths++;
+  t.streak = 0;
+  const since = s.tick - RULES.assistWindow / DT;
+  const as = t.hurtBy.filter((h) => h.id !== by && h.tick >= since && s.tanks.some((o) => o.id === h.id)).map((h) => h.id);
+  for (const o of s.tanks) if (as.includes(o.id)) o.assists++;
+  const point = (o: Tank, n: number) => {
+    o.score += n;
+    if (o.team >= 0) s.teamScore[o.team] += n;
+  };
+  if (attacker === t) point(t, -1);
+  else if (attacker) {
+    attacker.kills++;
+    attacker.streak++;
+    attacker.bestStreak = Math.max(attacker.bestStreak, attacker.streak);
+    point(attacker, 1);
+  }
+  s.events.push({ k: "kill", id: t.id, by, as, x: t.x, z: t.z });
+}
+
+// ───────────────────────── tick ─────────────────────────
+
+export function step(s: State, inputs: Map<number, Input>): void {
+  if (s.over) return;
+  s.tick++;
+  const w = worldOf(s);
+
+  for (const t of s.tanks) {
+    if (!t.alive) {
+      t.respawnT = cool(t.respawnT);
+      if (t.respawnT <= 0) spawn(s, t);
+      continue;
+    }
+    const acts = controlTank(w, t, inputs.get(t.id) ?? idleInput(t.turret));
+    if (acts.dash) s.events.push({ k: "dash", id: t.id, x: t.x, z: t.z });
+    if (acts.tp) s.events.push({ k: "tp", id: t.id, x: acts.tp[0], z: acts.tp[1], x2: t.x, z2: t.z });
+    else if (acts.ability) s.events.push({ k: "ability", id: t.id });
+    if (acts.shots) fire(s, w, t, acts.shots);
+  }
+
+  // Algumas passadas resolvem pilhas de tanques prensadas contra a parede.
+  for (let pass = 0; pass < 4; pass++) {
+    let touched = false;
+    for (let i = 0; i < s.tanks.length; i++) {
+      for (let j = i + 1; j < s.tanks.length; j++) {
+        const a = s.tanks[i], b = s.tanks[j];
+        if (!a.alive || !b.alive || !separate(a, b, 0.5)) continue;
+        touched = true;
+        collide(w, a, CLASSES[a.cls].radius);
+        collide(w, b, CLASSES[b.cls].radius);
+      }
+    }
+    if (!touched) break;
+  }
+
+  s.bullets = s.bullets.filter((b) => {
+    b.life -= DT;
+    return b.life > 0 && advance(s, w, b, Math.hypot(b.vx, b.vz) * DT);
+  });
+
+  w.map.pickups.forEach((p, i) => {
+    if (s.pickups[i] > 0) { s.pickups[i] = cool(s.pickups[i]); return; }
+    for (const t of s.tanks) {
+      const c = CLASSES[t.cls];
+      if (!t.alive || Math.hypot(t.x - p.x, t.z - p.z) > c.radius + RULES.pickupRadius) continue;
+      if (p.kind === "hotfix") {
+        if (t.hp >= c.hp) continue; // não desperdiça reparo com vida cheia
+        t.hp = Math.min(c.hp, t.hp + RULES.hotfix);
+      } else if (p.kind === "overclock") t.overT = RULES.overclockTime;
+      else { t.shield = RULES.firewall; t.shieldT = RULES.firewallTime; }
+      s.pickups[i] = RULES.pickupRespawn;
+      s.events.push({ k: "pickup", id: t.id, i, kind: p.kind });
+      break;
+    }
+  });
+
+  s.crates.forEach((c, i) => {
+    if (c.hp > 0) return;
+    c.t = cool(c.t);
+    const box = w.map.crates[i];
+    if (c.t <= 0 && !s.tanks.some((t) => t.alive && hitsBox(box, t.x, t.z, CLASSES[t.cls].radius + 0.3))) c.hp = RULES.crateHp;
+  });
+
+  s.time = cool(s.time);
+  checkEnd(s);
+}
+
+function fire(s: State, w: World, t: Tank, shots: number): void {
+  const c = CLASSES[t.cls];
+  t.shots += shots;
+  s.events.push({ k: "shot", id: t.id, x: t.x, z: t.z, a: t.turret, n: shots });
+  for (let k = 0; k < shots; k++) {
+    const a = t.turret + (k - (shots - 1) / 2) * RULES.tripleSpread;
+    const b: Bullet = {
+      id: s.nextBullet++, owner: t.id, team: t.team, cls: t.cls, x: t.x, z: t.z,
+      vx: Math.cos(a) * c.bulletSpeed, vz: Math.sin(a) * c.bulletSpeed,
+      life: RULES.bulletLife, bounces: c.bounces, bounced: false,
+    };
+    // Sai do centro até a boca do cano, para não atirar através de paredes finas.
+    if (advance(s, w, b, c.radius + 0.5)) s.bullets.push(b);
+  }
+}
+
+function checkEnd(s: State): void {
+  let leader = -1, top = -Infinity, tied = true;
+  const rank = s.mode === "teams"
+    ? s.teamScore.map((score, id) => ({ score, id }))
+    : s.tanks.map((t) => ({ score: t.score, id: t.id }));
+  for (const r of rank) {
+    if (r.score > top) { top = r.score; leader = r.id; tied = false; }
+    else if (r.score === top) tied = true;
+  }
+  const finish = (winner: number) => { s.over = true; s.winner = winner; };
+  if (top >= s.goal && !tied) return finish(leader);
+  if (s.overtime) {
+    if (!tied) finish(leader);
+    else if (s.time <= 0) finish(-1);
+  } else if (s.time <= 0) {
+    if (!tied) return finish(leader);
+    s.overtime = true;
+    s.time = RULES.overtime;
+    s.events.push({ k: "overtime" });
+  }
+}
