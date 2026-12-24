@@ -8,6 +8,8 @@ docker compose up -d --build
 
 Abra **http://localhost:7610**. Para jogar com o time, use o IP ou o domínio da máquina no lugar de `localhost`.
 
+Para jogar pela internet, veja [Cloudflare Tunnel](docs/DEPLOY.md#jogar-pela-internet-com-cloudflare-tunnel): um comando gera o link.
+
 | Endereço | O que é |
 |---|---|
 | `/` | Jogo novo: mata-mata solo e em times, com 8 tanques, 4 mapas, até 12 por sala e bots |

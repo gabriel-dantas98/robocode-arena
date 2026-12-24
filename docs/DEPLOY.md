@@ -36,6 +36,32 @@ ARENA_DOMAIN=arena.exemplo.com docker compose -f docker-compose.yml -f docker-co
 
 Encaminhe para a porta 7610, preservando `Host` e permitindo WebSocket.
 
+### Jogar pela internet com Cloudflare Tunnel
+
+Roda na sua máquina e sai pela Cloudflare com HTTPS, de graça e sem abrir portas. Só o jogo novo é publicado; o Clássico não, porque executa código enviado por usuários.
+
+**Link temporário**, sem conta na Cloudflare:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.online.yml up -d --build tunnel
+```
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.online.yml logs tunnel | grep trycloudflare.com
+```
+
+Mande o endereço para o time. Ele muda a cada reinício e não tem garantia de disponibilidade.
+
+**Endereço fixo no seu domínio**: no painel da Cloudflare, crie um túnel, aponte o hostname público para `http://game:7620` e guarde o token no `.env` como `TUNNEL_TOKEN`. Depois:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.online.yml up -d --build tunnel-fixo
+```
+
+- **Atraso:** as jogadas passam pela máquina que hospeda. Use uma perto dos jogadores, ligada por cabo.
+- **Acesso:** qualquer pessoa com o endereço entra. Para restringir, coloque o Cloudflare Access na frente do endereço fixo.
+- **Parar:** o mesmo comando com `down` no lugar de `up -d --build tunnel`.
+
 ### Operação
 
 - Saúde: `GET /api/game/health` mostra salas, conexões e tempo de simulação. `tickMsP99` deve ficar abaixo de 8.
@@ -45,7 +71,7 @@ Encaminhe para a porta 7610, preservando `Host` e permitindo WebSocket.
 
 ### Segurança
 
-Não há login: quem alcança a porta pode jogar. O `classic` **executa código enviado pelos usuários**. Mantenha o endereço na rede interna, em VPN ou atrás de um proxy com autenticação, e não o abra para a internet.
+Não há login: quem alcança a porta pode jogar. O `classic` **executa código enviado pelos usuários**. Mantenha o endereço na rede interna, em VPN ou atrás de um proxy com autenticação, e não o abra para a internet. Para jogar online, use o Cloudflare Tunnel acima, que publica só o jogo novo.
 
 ---
 
