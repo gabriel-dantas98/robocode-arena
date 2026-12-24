@@ -88,3 +88,17 @@ export class FpsInterp {
     };
   }
 }
+
+/** Acertos já mostrados na hora do tiro, à espera da confirmação do servidor. */
+export class Guesses {
+  private list: { id: number; until: number }[] = [];
+  reset() { this.list = []; }
+  add(id: number, now: number) { this.list.push({ id, until: now + 1 }); }
+  /** Verdadeiro se este acerto já apareceu na tela. */
+  confirm(id: number, now: number): boolean {
+    this.list = this.list.filter((g) => g.until > now);
+    const i = this.list.findIndex((g) => g.id === id);
+    if (i >= 0) this.list.splice(i, 1);
+    return i >= 0;
+  }
+}

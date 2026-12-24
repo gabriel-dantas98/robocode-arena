@@ -215,29 +215,34 @@ export function pastOf(p: FpsPlayer, view: number): Pos {
   return h[0] ?? p;
 }
 
+export type Strike = { d: number; head: boolean; x: number; y: number; z: number };
+/** Quem um tiro atinge e com quanto dano. O navegador usa a mesma conta para mostrar o acerto na hora. */
+export function strike<T extends Pos>(m: FpsMap, o: Parameters<typeof raysOf>[0], level: number, foes: T[]): Map<T, Strike> {
+  const w = WEAPONS[WEAPON_IDS[o.w]], sum = new Map<T, Strike>();
+  for (const r of raysOf(o)) {
+    let best = castWorld(m, r, w.range), who: T | null = null;
+    for (const f of foes) { const d = castBody(r, f); if (d < best) { best = d; who = f; } }
+    if (!who) continue;
+    const x = r.x + r.dx * best, y = r.y + r.dy * best, z = r.z + r.dz * best;
+    // A altura no centro do alvo decide se foi na cabeça.
+    const mid = r.y + r.dy * Math.hypot(who.x - r.x, who.z - r.z) / Math.max(0.2, Math.hypot(r.dx, r.dz));
+    const head = mid - who.y >= FPS.headFrom, hit = sum.get(who) ?? { d: 0, head: false, x, y, z };
+    hit.d += w.damage * (1 - (1 - w.falloff) * (best / w.range)) * (head ? w.head : 1) * (1 + FPS.damagePerLevel * (level - 1));
+    hit.head ||= head;
+    sum.set(who, hit);
+  }
+  return sum;
+}
 function shoot(s: FpsState, p: FpsPlayer, view: number) {
-  const o = { id: p.id, n: p.shotN, w: p.weapon, x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: p.pitch }, w = WEAPONS[WEAPON_IDS[p.weapon]];
+  const o = { id: p.id, n: p.shotN, w: p.weapon, x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: p.pitch };
   s.events.push({ k: "shot", ...o });
   p.shots++;
   p.calmT = 0;
   const at = Math.min(s.tick, Math.max(s.tick - FPS.rewind, view || s.tick));
-  const foes = s.players.filter((t) => t !== p && t.alive).map((t) => ({ t, pos: pastOf(t, at) }));
-  const sum = new Map<FpsPlayer, { d: number; head: boolean; x: number; y: number; z: number }>();
-  for (const r of raysOf(o)) {
-    let best = castWorld(s.map, r, w.range), who: (typeof foes)[number] | null = null;
-    for (const f of foes) { const d = castBody(r, f.pos); if (d < best) { best = d; who = f; } }
-    if (!who) continue;
-    const x = r.x + r.dx * best, y = r.y + r.dy * best, z = r.z + r.dz * best;
-    // A altura no centro do alvo decide se foi na cabeça.
-    const mid = r.y + r.dy * Math.hypot(who.pos.x - r.x, who.pos.z - r.z) / Math.max(0.2, Math.hypot(r.dx, r.dz));
-    const head = mid - who.pos.y >= FPS.headFrom;
-    const hit = sum.get(who.t) ?? { d: 0, head: false, x, y, z };
-    hit.d += w.damage * (1 - (1 - w.falloff) * (best / w.range)) * (head ? w.head : 1) * (1 + FPS.damagePerLevel * (p.level - 1));
-    hit.head ||= head;
-    sum.set(who.t, hit);
-  }
+  const foes = s.players.filter((t) => t !== p && t.alive).map((t) => ({ t, ...pastOf(t, at) }));
+  const sum = strike(s.map, o, p.level, foes);
   if (sum.size) p.hits++;
-  for (const [t, h] of sum) harm(s, t, h.d, p, h);
+  for (const [f, h] of sum) harm(s, f.t, h.d, p, h);
 }
 function harm(s: FpsState, t: FpsPlayer, amount: number, by: FpsPlayer, h: { head: boolean; x: number; y: number; z: number }) {
   if (!t.alive || t.protT > 0 || s.over) return;

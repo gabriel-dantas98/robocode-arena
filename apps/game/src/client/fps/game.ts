@@ -2,7 +2,7 @@
 import { DT, MODES, TICK_RATE } from "../../shared/content";
 import { CLUSTER, FPS_PERKS, WEAPON_IDS, WEAPONS } from "../../shared/fps/content";
 import { decodePlayer, FF, quantizeFps, type FpsSnap, type NetPlayer } from "../../shared/fps/protocol";
-import { ammoOf, fpsMaxHp, sees, type FpsEvent } from "../../shared/fps/sim";
+import { ammoOf, fpsMaxHp, sees, strike, type FpsEvent } from "../../shared/fps/sim";
 import type { PublicMember } from "../../shared/protocol";
 import type { Sound } from "../audio";
 import type { Controls } from "../input";
@@ -10,7 +10,7 @@ import type { Net } from "../net";
 import type { Options } from "../store";
 import type { Hud } from "../ui/hud";
 import { FpsHud, type Tag } from "./hud";
-import { FpsInterp, FpsPredictor } from "./predict";
+import { FpsInterp, FpsPredictor, Guesses } from "./predict";
 import { FpsView } from "./view";
 
 const mark = (name: string) => { performance.clearMarks(name); performance.mark(name); };
@@ -19,6 +19,7 @@ export class FpsGame {
   private hud: FpsHud;
   private predictor = new FpsPredictor();
   private interp = new FpsInterp();
+  private guesses = new Guesses();
   private snap: FpsSnap | null = null;
   private events: [number, FpsEvent][] = [];
   private seen: (NetPlayer & { color: string })[] = [];
@@ -49,6 +50,7 @@ export class FpsGame {
   private reset() {
     this.predictor.reset();
     this.interp.reset();
+    this.guesses.reset();
     this.events = [];
     this.snap = null;
     this.walked.clear();
@@ -91,7 +93,20 @@ export class FpsGame {
     const acts = this.predictor.push(i);
     this.o.net.inputFps(i);
     if (!acts) return;
-    if (acts.shot) { mark("fps:shot"); this.event({ k: "shot", id: this.me, n: b.shotN, w: b.weapon, x: b.x, y: b.y, z: b.z, yaw: b.yaw, pitch: b.pitch }); this.fresh = true; }
+    if (acts.shot) {
+      mark("fps:shot");
+      const shot = { id: this.me, n: b.shotN, w: b.weapon, x: b.x, y: b.y, z: b.z, yaw: b.yaw, pitch: b.pitch };
+      this.event({ k: "shot", ...shot });
+      this.fresh = true;
+      // Mesma conta e mesmo instante que o servidor vai conferir.
+      const now = performance.now() / 1000, foes = (this.interp.sample(now)?.players ?? []).filter((t) => t.id !== this.me && t.flags & FF.alive);
+      // Com atraso acima do que o servidor compensa, só vale a confirmação dele.
+      if (this.o.net.ping < 350) for (const [t, h] of strike(CLUSTER, shot, b.level, foes)) {
+        if (t.flags & FF.prot) continue;
+        this.guesses.add(t.id, now);
+        this.landed({ k: "hit", id: t.id, by: this.me, ...h, d: Math.round(h.d) });
+      }
+    }
     if (acts.dash) this.event({ k: "dash", id: this.me, x: b.x, y: b.y, z: b.z });
     if (acts.pad) this.event({ k: "pad", id: this.me, x: b.x, y: b.y, z: b.z });
     if (acts.jump) s.jump(b.x, b.z);
@@ -153,18 +168,27 @@ export class FpsGame {
     }
   }
 
+  /** Mostra um acerto do próprio jogador. */
+  private landed(e: Extract<FpsEvent, { k: "hit" }>) {
+    if (e.head) this.o.sound.head(); else this.o.sound.marker();
+    this.view.hit(e, this.people.get(e.id)?.color ?? "#ffffff", this.me);
+    this.hud.hit(e.head);
+    this.hud.damage(e.x, e.y, e.z, e.d, e.head);
+    mark("fps:hit");
+  }
   private event(e: FpsEvent) {
     const { sound: s, hud } = this.o, me = this.me, v = this.view, color = (id: number) => this.people.get(id)?.color ?? "#ffffff";
     const where = (id: number) => (id === me && this.predictor.body) || this.seen.find((t) => t.id === id) || { x: 0, y: 0, z: 0 };
     switch (e.k) {
       case "shot": s.shot(WEAPON_IDS[e.w], e.x, e.z); v.shot(e, me, this.seen); break;
       case "hit":
-        v.hit(e, color(e.id), me);
         if (e.id === me) {
+          v.hit(e, color(e.id), me);
           s.hurt();
           const f = where(e.by), b = where(me);
           hud.damage(Math.atan2(f.z - b.z, f.x - b.x) - this.o.controls.look.yaw - Math.PI / 2 - Math.PI);
-        } else if (e.by === me) { if (e.head) s.head(); else s.marker(); this.hud.hit(e.head); this.hud.damage(e.x, e.y, e.z, e.d, e.head); }
+        } else if (e.by !== me) v.hit(e, color(e.id), me);
+        else if (!this.guesses.confirm(e.id, performance.now() / 1000)) this.landed(e);
         break;
       case "kill":
         s.boom(e.x, e.z);

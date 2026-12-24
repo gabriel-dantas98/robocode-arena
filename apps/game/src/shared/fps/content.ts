@@ -14,7 +14,7 @@ export type Weapon = {
 };
 export const WEAPON_IDS: WeaponId[] = ["go", "rust", "lambda"];
 export const WEAPONS: Record<WeaponId, Weapon> = {
-  go: { id: "go", name: "Go", kind: "Metralhadora", accent: "#5fd4ee", damage: 9, pellets: 1, spread: 0.016, range: 70, falloff: 0.6, head: 1.5, interval: 0.1, ammo: 0, cold: 0, warm: 0, kick: 0.35, zoom: 50 },
+  go: { id: "go", name: "Go", kind: "Metralhadora", accent: "#5fd4ee", damage: 12, pellets: 1, spread: 0.016, range: 70, falloff: 0.6, head: 1.5, interval: 0.1, ammo: 0, cold: 0, warm: 0, kick: 0.35, zoom: 50 },
   rust: { id: "rust", name: "Rust", kind: "Escopeta", accent: "#e8713a", damage: 10, pellets: 9, spread: 0.075, range: 24, falloff: 0.15, head: 1.2, interval: 0.8, ammo: 10, cold: 0, warm: 0, kick: 1.4, zoom: 56 },
   lambda: { id: "lambda", name: "Lambda", kind: "Sniper", accent: "#ff9d2e", damage: 75, pellets: 1, spread: 0, range: 120, falloff: 1, head: 2, interval: 0.7, ammo: 6, cold: 0.7, warm: 0.2, kick: 1.6, zoom: 22 },
 };
@@ -28,8 +28,8 @@ export const FPS = {
   warmTime: 4,
   respawn: 3, protection: 1.5, calm: 5, regen: 9, assistWindow: 6, health: 50,
   weaponRespawn: 12, healthRespawn: 15, pickupRadius: 1.1,
-  /** Até onde o servidor volta no tempo para conferir um tiro, em ticks (200 ms). */
-  rewind: 12, overtime: 60, xpKill: 2, xpAssist: 1,
+  /** Até onde o servidor volta no tempo para conferir um tiro, em ticks (400 ms): cobre Brasil e leste dos EUA com oscilação. */
+  rewind: 24, overtime: 60, xpKill: 2, xpAssist: 1,
 } as const;
 
 /** Caixa sólida, dos cantos mínimos aos máximos. */

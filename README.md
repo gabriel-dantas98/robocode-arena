@@ -67,7 +67,7 @@ Primeira pessoa, todos contra todos, em um cluster Kubernetes de dois andares. V
 
 Bases verdes lançam para o andar de cima. A versão do robô sobe com eliminações, como nos tanques. Sensibilidade e campo de visão ficam em Opções.
 
-**Quem decide o quê:** mira, movimento e efeito do tiro acontecem no navegador, na hora. Acerto, dano e munição são do servidor, que volta até 200 ms no tempo para conferir o que estava na sua tela. Nos testes com rede simulada, isso cobre até 160 ms de atraso. O preço é ser atingido, às vezes, logo depois de se esconder. O servidor envia a posição de todos, então um cliente modificado consegue ver através das paredes.
+**Quem decide o quê:** mira, movimento, efeito do tiro e aviso de acerto aparecem no navegador, na hora. A decisão sobre acerto, dano e munição é do servidor, que volta até 400 ms no tempo para conferir o que estava na sua tela. Nos testes com rede simulada, isso cobre 220 ms de atraso com oscilação de 40 ms. O preço é ser atingido, às vezes, logo depois de se esconder. O servidor envia a posição de todos, então um cliente modificado consegue ver através das paredes.
 
 ## Desenvolvimento do jogo
 

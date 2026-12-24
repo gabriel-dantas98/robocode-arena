@@ -44,8 +44,8 @@ test("escada sobe andando e o impulso leva ao andar de cima", () => {
   }
 });
 
-test("tiro acerta onde o alvo estava na tela, até o limite de 200 ms", () => {
-  for (const [delay, hit] of [[0, true], [12, true], [30, false]] as const) {
+test("tiro acerta onde o alvo estava na tela, até o limite de 400 ms", () => {
+  for (const [delay, hit] of [[0, true], [24, true], [45, false]] as const) {
     const s = createFps({ seed: 1 }), a = addPlayer(s, 1), b = addPlayer(s, 2);
     put(a, -8, 0, 16.5); put(b, 8, 0, 16.5);
     a.rounds = 5; a.weapon = 2; a.warmT = 9;
