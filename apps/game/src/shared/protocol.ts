@@ -7,7 +7,7 @@ import type { FpsInput } from "./fps/sim";
 import { decodeFpsInput, type FpsSnap } from "./fps/protocol";
 import type { Body, BulletKind, Input, SimEvent, State, Tank } from "./sim";
 
-export const PROTOCOL = 8;
+export const PROTOCOL = 9;
 
 export type Profile = { name: string; color: string; cls: ClassId };
 export type RoomConfig = { mode: ModeId; fill: number; level: BotLevel; pub: boolean; map: MapChoice };

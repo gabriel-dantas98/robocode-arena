@@ -1,5 +1,5 @@
 /** HUD da partida. Criado uma vez; só toca no DOM quando um valor muda. */
-import { CLASSES, LEVEL_XP, MAPS, MAX_LEVEL, PICKUPS, RULES, TEAMS, maxAmmo, maxHp, versionName, type MapId, type ModeId } from "../../shared/content";
+import { CLASSES, LEVEL_XP, MAPS, MAX_LEVEL, PICKUPS, RULES, TEAMS, maxAmmo, maxHp, versionName, type ClassId, type MapId, type ModeId } from "../../shared/content";
 import { FLAG, type PublicMember, type ScoreRow } from "../../shared/protocol";
 import { inCloud, type Body } from "../../shared/sim";
 import type { ViewTank } from "../render/arena";
@@ -221,7 +221,7 @@ export class Hud {
 
   private streak = 0;
   /** Devolve se a queda fechou um marco de sequência do próprio jogador. */
-  kill(e: { id: number; by: number; as: number[]; x: number; z: number; head?: boolean }, me: number, tech = this.people.get(e.by)?.cls): boolean {
+  kill(e: { id: number; by: number; as: number[]; x: number; z: number; head?: boolean }, me: number, tech: ClassId | "fork" | undefined = this.people.get(e.by)?.cls): boolean {
     const { id, by } = e, who = (n: number) => this.people.get(n)?.name ?? "?";
     const name = (n: number) => {
       const p = this.people.get(n);

@@ -20,7 +20,7 @@ export class Controls {
   private held = new Set<number>();
   private pad: Pad | null = null;
   /** Toques rápidos não podem se perder entre dois ticks. */
-  private taps = { dash: false, ability: false, fire: false };
+  private taps = { dash: false, ability: false, fire: false, nade: false };
 
   /** Modo em primeira pessoa: o mouse gira a câmera em vez de apontar no chão. */
   fps = false;
@@ -67,6 +67,7 @@ export class Controls {
         if (e.code === "Space") this.jump = true;
         if (e.code.startsWith("Shift")) this.taps.dash = true;
         if (/^Digit[1-9]$/.test(e.code)) this.onWeapon({ slot: +e.code[5] - 1 });
+        if (e.code === "KeyG") this.taps.nade = true;
         if (e.code === "KeyQ") this.onWeapon({ by: 1 });
         if (e.code === "KeyF") this.onWeapon({ slot: MELEE });
       } else if (!e.repeat) { if (e.code === "Space") this.taps.dash = true; if (e.code === "KeyE") this.taps.ability = true; }
@@ -95,7 +96,7 @@ export class Controls {
     this.jump = false;
     this.keys.clear();
     this.buttons.clear();
-    this.taps = { dash: false, ability: false, fire: false };
+    this.taps = { dash: false, ability: false, fire: false, nade: false };
     this.onScore(false);
   }
 
@@ -113,7 +114,8 @@ export class Controls {
     if (this.active && this.fps) {
       if (pressed.has(0)) this.jump = true;
       if (pressed.has(1) || pressed.has(4)) this.taps.dash = true;
-      if (pressed.has(3) || pressed.has(5)) this.onWeapon({ by: 1 });
+      if (pressed.has(5)) this.taps.nade = true;
+      if (pressed.has(3)) this.onWeapon({ by: 1 });
       if (pressed.has(2)) this.onWeapon({ slot: MELEE });
       if (pressed.has(7)) this.taps.fire = true;
     }
@@ -138,12 +140,12 @@ export class Controls {
     const k = (...c: string[]) => c.some((x) => this.keys.has(x)), p = this.device === "pad" ? this.pad : null, t = this.taps, jump = this.jump;
     let mf = +k("KeyW", "ArrowUp") - +k("KeyS", "ArrowDown"), ms = +k("KeyD", "ArrowRight") - +k("KeyA", "ArrowLeft");
     if (p && (p.mx || p.mz)) { mf = -p.mz; ms = p.mx; }
-    this.taps = { dash: false, ability: false, fire: false };
+    this.taps = { dash: false, ability: false, fire: false, nade: false };
     this.jump = false;
-    if (!this.active) return { mf: 0, ms: 0, fire: false, tap: false, jump: false, dash: false };
+    if (!this.active) return { mf: 0, ms: 0, fire: false, tap: false, jump: false, dash: false, nade: false };
     return {
       mf, ms, fire: this.buttons.has(0) || t.fire || !!p?.down.has(7), tap: t.fire,
-      jump: jump || k("Space") || !!p?.down.has(0), dash: t.dash,
+      jump: jump || k("Space") || !!p?.down.has(0), dash: t.dash, nade: t.nade,
     };
   }
 
@@ -165,7 +167,7 @@ export class Controls {
     const len = Math.hypot(mx, mz);
     if (len > 1) { mx /= len; mz /= len; }
     const { a, d } = at(), t = this.taps;
-    this.taps = { dash: false, ability: false, fire: false };
+    this.taps = { dash: false, ability: false, fire: false, nade: false };
     if (!this.active) return { mx: 0, mz: 0, aim: a, dist: d, fire: false, dash: false, ability: false };
     return {
       mx, mz, aim: a, dist: d,

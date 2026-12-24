@@ -1,10 +1,11 @@
 /** Cena em primeira pessoa: câmera, arma na mão, robôs, traçados e efeitos. */
-import { AdditiveBlending, BoxGeometry, Color, DirectionalLight, DynamicDrawUsage, Fog, Group, HemisphereLight, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, PerspectiveCamera, Quaternion, Scene, Vector3 } from "three";
-import { CLUSTER, FPS, WEAPON_IDS, WEAPONS, type FpsMap, type FpsMapId, type WeaponId } from "../../shared/fps/content";
+import { AdditiveBlending, BoxGeometry, Color, DirectionalLight, DynamicDrawUsage, Fog, Group, HemisphereLight, IcosahedronGeometry, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, PerspectiveCamera, Quaternion, Scene, TorusGeometry, Vector3, type BufferGeometry } from "three";
+import { DT } from "../../shared/content";
+import { CLUSTER, FPS, NADE, WEAPON_IDS, WEAPONS, type FpsMap, type FpsMapId, type WeaponId } from "../../shared/fps/content";
 import { FPS_MAPS } from "../../shared/fps/maps";
 import { liveMap, startPods } from "../../shared/fps/pods";
 import { FF, type NetPlayer } from "../../shared/fps/protocol";
-import { castBody, castWorld, raysOf, type FpsBody, type FpsEvent } from "../../shared/fps/sim";
+import { castBody, castWorld, fly, raysOf, type Flight, type FpsBody, type FpsEvent } from "../../shared/fps/sim";
 import type { Quality } from "../render/engine";
 import { Fx } from "../render/fx";
 import { buildArm, buildGun, buildRobot, SUPPORT, type Gun, type Robot } from "./models";
@@ -23,6 +24,7 @@ const MUZZLE: Record<WeaponId, number> = { go: 0.84, rust: 0.84, lambda: 1.3, do
 /** Largura e duração do traçado; quem não está aqui não deixa rastro. */
 const TRAIL: Partial<Record<WeaponId, [number, number]>> = { go: [0.028, 0.08], rust: [0.028, 0.08], lambda: [0.09, 0.4], docker: [0.16, 0.13], otel: [0.04, 0.16], python: [0.05, 0.12], kubernetes: [0.03, 0.06] };
 
+const NADE_GEO = { shell: new IcosahedronGeometry(0.17, 0), core: new TorusGeometry(0.17, 0.045, 6, 12), dark: new MeshStandardMaterial({ color: "#232a35", roughness: 0.5, metalness: 0.4, flatShading: true }) };
 export class FpsView {
   readonly scene = new Scene();
   readonly camera = new PerspectiveCamera(74, 16 / 9, 0.04, 260);
@@ -70,6 +72,7 @@ export class FpsView {
     for (let i = 0; i < TRACERS; i++) { this.mesh.setMatrixAt(i, HIDDEN); this.mesh.setColorAt(i, col.set("#fff")); }
     this.scene.add(this.mesh);
   }
+  private nades = new Map<string, { root: Group; light: Mesh<BufferGeometry, MeshBasicMaterial>; o: Flight; t: number; acc: number }>();
   private now: FpsMap = liveMap(CLUSTER, startPods(CLUSTER));
   private pods = "";
   /** O mapa como está agora, com os pods do momento. */
@@ -104,6 +107,7 @@ export class FpsView {
     this.sun.shadow.map = null;
   }
   clear() {
+    for (const k of [...this.nades.keys()]) this.discard(k);
     for (const e of this.robots.values()) { this.scene.remove(e.robot.root); e.robot.dispose(); }
     this.robots.clear();
     this.fx.clear();
@@ -198,7 +202,8 @@ export class FpsView {
     this.lastLook = { ...look };
   }
 
-  update(dt: number, pickups: string) {
+  update(dt: number, pickups: string, tick: (x: number, z: number) => void = () => {}) {
+    this.flyNades(dt, tick);
     this.world.update(dt, pickups, this.camera.position);
     this.fx.update(dt);
     this.tracers.forEach((t, i) => {
@@ -212,6 +217,50 @@ export class FpsView {
       this.mesh.setMatrixAt(i, m4.compose(a, q, b.set(len, t.w * k, t.w * k)));
     });
     this.mesh.instanceMatrix.needsUpdate = true;
+  }
+
+  /** Granada no ar: o voo é refeito aqui, com a mesma conta do servidor, que só manda onde ela explodiu. */
+  nade(e: Extract<FpsEvent, { k: "nade" }>) {
+    const root = new Group(), light = new Mesh(NADE_GEO.core, new MeshBasicMaterial({ color: NADE.accent, toneMapped: false }));
+    root.add(new Mesh(NADE_GEO.shell, NADE_GEO.dark), light);
+    root.position.set(e.x, e.y, e.z);
+    this.scene.add(root);
+    this.nades.set(`${e.id}:${e.n}`, { root, light, o: { x: e.x, y: e.y, z: e.z, vx: e.vx, vy: e.vy, vz: e.vz }, t: NADE.fuse, acc: 0 });
+    if (this.robots.get(e.id)) this.robots.get(e.id)!.kick = 1;
+  }
+  private discard(key: string) {
+    const g = this.nades.get(key);
+    if (!g) return;
+    this.scene.remove(g.root);
+    g.light.material.dispose();
+    this.nades.delete(key);
+  }
+  boom(e: Extract<FpsEvent, { k: "boom" }>) {
+    this.discard(`${e.id}:${e.n}`);
+    const { radius } = NADE.blast, at = { x: e.x, y: e.y + 0.2, z: e.z };
+    this.fx.burst({ ...at, n: 30, color: NADE.accent, glow: 1.6, speed: 9, up: 5, size: 0.2, life: 0.6 });
+    this.fx.burst({ ...at, n: 16, color: "#fff0d8", glow: 2.4, speed: 5, up: 4, size: 0.16, life: 0.35 });
+    // Processos filhos: a explosão se divide em outras menores.
+    for (let k = 0; k < 6; k++) { const a = (k / 6) * Math.PI * 2; this.fx.burst({ x: e.x + Math.cos(a) * radius * 0.5, y: e.y + 0.3, z: e.z + Math.sin(a) * radius * 0.5, n: 6, color: k % 2 ? NADE.accent : "#ffb3d6", glow: 1.8, speed: 3, up: 4, size: 0.13, life: 0.5 }); }
+    this.fx.ring(e.x, e.z, radius, NADE.accent, 0.4, e.y + 0.05);
+    this.fx.flash(e.x, e.z, NADE.accent, 34 * this.flashScale, 0.25, e.y + 0.6);
+    const d = Math.hypot(e.x - this.camera.position.x, e.y - this.camera.position.y, e.z - this.camera.position.z);
+    this.trauma = Math.min(1, this.trauma + Math.max(0, 0.7 - d / 16));
+  }
+  private flyNades(dt: number, tick: (x: number, z: number) => void) {
+    for (const [key, g] of this.nades) {
+      const beep = Math.floor(g.t / 0.25);
+      g.acc = Math.min(0.1, g.acc + dt);
+      // Fim do pavio: espera parada pela explosão do servidor.
+      for (; g.acc >= DT; g.acc -= DT) { g.t -= DT; if (g.t > 0 && fly(this.map, g.o) > 3) tick(g.o.x, g.o.z); }
+      if (g.t < -1.5) { this.discard(key); continue; }
+      if (g.t < 0.75 && g.t > 0 && Math.floor(g.t / 0.25) !== beep) tick(g.o.x, g.o.z);
+      const last = g.root.position.clone();
+      g.root.position.set(g.o.x, g.o.y, g.o.z);
+      if (last.distanceTo(g.root.position) > 0.06) this.trace(last, g.root.position, NADE.accent, 0.05, 0.22);
+      g.root.rotation.x += dt * Math.hypot(g.o.vx, g.o.vz); g.root.rotation.z += dt * 3;
+      g.light.scale.setScalar(1 + 0.18 * Math.sin(g.t * (g.t < 0.6 ? 60 : 22)));
+    }
   }
 
   /** Traça um tiro contra o que está na tela e devolve onde houve explosão. O dano vem depois, do servidor. */

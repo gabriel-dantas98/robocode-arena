@@ -37,6 +37,9 @@ test("FPS: o tiro aparece na hora, mesmo com 150 ms de rede; Esc pausa e sai", a
   const waits = s.shot.map((t) => (s.tracer.find((b) => b >= t) ?? Infinity) - t).sort((a, b) => a - b);
   console.log("do disparo ao traçado na tela (ms):", waits.map((w) => w.toFixed(1)).join(" "));
   expect(waits[waits.length >> 1]).toBeLessThan(50);
+  // Granada: a contagem cai na hora. Se o robô cair antes, tenta na próxima vida.
+  const bombs = page.locator(".slot.nade b");
+  await expect(async () => { await page.keyboard.press("g"); await expect(bombs).toHaveText(/^[01]$/, { timeout: 600 }); }).toPass({ timeout: 20_000 });
   await page.evaluate(() => document.exitPointerLock());
   await page.keyboard.press("Escape");
   const leave = page.getByRole("button", { name: "Sair da partida" });

@@ -80,7 +80,7 @@ test("cabeça dói mais, parede protege e recém-nascido não se fere", () => {
 });
 
 test("mensagens: ida e volta sem perda e lixo recusado", () => {
-  const i: FpsInput = quantizeFps({ seq: 9, mf: 0.5, ms: -1, yaw: 9, pitch: -1.2, fire: true, jump: false, dash: true, weapon: 2, view: 812.25 });
+  const i: FpsInput = quantizeFps({ seq: 9, mf: 0.5, ms: -1, yaw: 9, pitch: -1.2, fire: true, jump: false, dash: true, nade: true, weapon: 2, view: 812.25 });
   expect(decodeFpsInput(encodeFpsInput(i))).toEqual(i);
   for (const bad of [null, [], [1, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 0], [1, 101, 0, 0, 0, 0, 0], [1, 0, 0, 0, 0, 72, 0], [1, 0, 0, NaN, 0, 0, 0], [1, 0, 0, 0, 16000, 0, 0]]) expect(decodeFpsInput(bad)).toBeNull();
   expect(parseClient(JSON.stringify({ t: "fi", i: [encodeFpsInput(i)] }))).toMatchObject({ t: "fi" });

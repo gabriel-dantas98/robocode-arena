@@ -3,7 +3,8 @@ import type { ClassId } from "./content";
 
 export const COMMON = ["NullPointerException", "OOMKilled", "Segmentation fault", "Stack overflow", "SIGKILL", "502 Bad Gateway", "Connection refused"];
 /** Erros típicos da tecnologia que derrubou. */
-export const ERRORS: Record<ClassId, string[]> = {
+export const ERRORS: Record<ClassId | "fork", string[]> = {
+  fork: ["fork: Resource temporarily unavailable", "pids.max exceeded", ":(){ :|:& };:"],
   go: ["nil pointer dereference", "all goroutines are asleep", "context deadline exceeded"],
   rust: ["panicked at unwrap()", "borrow of moved value", "index out of bounds"],
   python: ["IndentationError", "ModuleNotFoundError", "RecursionError"],
@@ -20,7 +21,7 @@ export const LOOP = 3;
 /** Embaralha: posições vizinhas dão erros diferentes. */
 const mix = (n: number) => { n = Math.imul(n ^ (n >>> 16), 0x45d9f3b); n = Math.imul(n ^ (n >>> 16), 0x45d9f3b); return (n ^ (n >>> 16)) >>> 0; };
 /** O evento é a semente, então todos na partida leem o mesmo erro. */
-export function errorOf(o: { id: number; by: number; x: number; z: number; tech?: ClassId; head?: boolean; falls: number }): string {
+export function errorOf(o: { id: number; by: number; x: number; z: number; tech?: ClassId | "fork"; head?: boolean; falls: number }): string {
   if (o.falls >= LOOP) return "CrashLoopBackOff";
   if (o.head) return "Kernel panic";
   const list = [...(o.tech ? ERRORS[o.tech] : []), ...COMMON], seed = mix(Math.round(o.x * 100) * 31 + Math.round(o.z * 100) * 17 + o.id * 7 + o.by * 13);

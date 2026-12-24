@@ -10,7 +10,7 @@ import { highlight, type Feed, type Member } from "./room";
 const MAX_BUFFER = 256 * 1024;
 const round = (e: FpsEvent): FpsEvent => {
   const o = { ...e } as Record<string, unknown>;
-  for (const k of ["x", "y", "z", "yaw", "pitch"]) if (typeof o[k] === "number") o[k] = Math.round((o[k] as number) * 1000) / 1000;
+  for (const k of ["x", "y", "z", "yaw", "pitch", "vx", "vy", "vz"]) if (typeof o[k] === "number") o[k] = Math.round((o[k] as number) * 1000) / 1000;
   return o as FpsEvent;
 };
 
@@ -35,7 +35,7 @@ export function drain(m: Feed<FpsInput>): FpsInput[] {
   // Mais atraso do que dá para recuperar: descarta o excesso, sem perder toques.
   if (owed < 1 && m.queue.length > KEEP + 8) {
     const cut = m.queue.splice(0, m.queue.length - KEEP), head = m.queue[0];
-    for (const c of cut) for (const k of ["dash", "fire", "jump"] as const) if (c[k]) head[k] = true;
+    for (const c of cut) for (const k of ["dash", "fire", "jump", "nade"] as const) if (c[k]) head[k] = true;
   }
   const out = m.queue.splice(0, 1 + extra);
   m.last = out[out.length - 1];

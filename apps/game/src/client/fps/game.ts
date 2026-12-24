@@ -2,7 +2,7 @@
 import { DT, MODES, TICK_RATE } from "../../shared/content";
 import { FPS_PERKS, LADDER, WEAPON_IDS, WEAPONS, type FpsMapId } from "../../shared/fps/content";
 import { decodePlayer, FF, quantizeFps, type FpsSnap, type NetPlayer } from "../../shared/fps/protocol";
-import { ammoOf, fpsMaxHp, sees, strike, type FpsEvent } from "../../shared/fps/sim";
+import { ammoOf, fpsMaxHp, launch, sees, strike, type FpsEvent } from "../../shared/fps/sim";
 import type { PublicMember } from "../../shared/protocol";
 import type { Sound } from "../audio";
 import type { Controls } from "../input";
@@ -35,6 +35,7 @@ export class FpsGame {
   private fresh = false;
   /** Números dos tiros próprios já desenhados nesta partida. */
   private drawn = new Set<number>();
+  private thrown = new Set<number>();
   private opt!: Options;
   me = 0;
   mode: "fps" | "gungame" = "fps";
@@ -61,6 +62,7 @@ export class FpsGame {
     this.snap = null;
     this.walked.clear();
     this.drawn.clear();
+    this.thrown.clear();
     this.want = this.acc = 0;
     this.alive = this.charging = false;
   }
@@ -98,7 +100,7 @@ export class FpsGame {
       else if (own.k === "shot") {
         // Depois de um engasgo, o tiro pode sair só na conta do servidor: aparece agora, em vez de sumir.
         if (!this.drawn.has(own.n)) { this.drawn.add(own.n); mark("fps:late"); this.event(own); }
-      } else if (own.k !== "dash" && own.k !== "pad") this.event(own);
+      } else if (own.k === "nade") { if (!this.thrown.has(own.n)) { this.thrown.add(own.n); this.event(own); } } else if (own.k !== "dash" && own.k !== "pad") this.event(own);
     }
   }
   /** Um tick local: lê os controles, prevê e envia. */
@@ -130,6 +132,7 @@ export class FpsGame {
         this.landed({ k: "hit", id: t.id, by: this.me, ...h, d: Math.round(h.d) });
       }
     }
+    if (acts.nade) { this.thrown.add(b.nadeN); this.event({ k: "nade", id: this.me, n: b.nadeN, ...launch(b) }); }
     if (acts.dash) this.event({ k: "dash", id: this.me, x: b.x, y: b.y, z: b.z });
     if (acts.pad) this.event({ k: "pad", id: this.me, x: b.x, y: b.y, z: b.z });
     if (acts.jump) s.jump(b.x, b.z);
@@ -160,7 +163,7 @@ export class FpsGame {
     this.view.arm.setColor(this.people.get(this.me)?.color ?? "#ffffff");
     this.view.players(this.seen, this.me, dt);
     this.view.eye(p, c.look, b, { zoom: this.zoom, dead: !b?.alive, move }, dt);
-    this.view.update(dt, s.pickups);
+    this.view.update(dt, s.pickups, (x, z) => sound.tick(x, z));
     // Medido pelos testes: do disparo ao primeiro quadro com o traçado.
     if (this.fresh) { this.fresh = false; mark("fps:tracer"); }
     sound.listener = { x: p.x, z: p.z, yaw: c.look.yaw };
@@ -216,9 +219,11 @@ export class FpsGame {
       case "kill":
         s.boom(e.x, e.z);
         if (e.id !== me) v.wreck(e.x, e.y, e.z, color(e.id));
-        if (hud.kill(e, me, WEAPON_IDS[e.w])) s.levelUp();
+        if (hud.kill(e, me, e.w < 0 ? "fork" : WEAPON_IDS[e.w])) s.levelUp();
         if (e.by === me) { s.frag(); this.hud.hit(e.head, true); }
         break;
+      case "nade": s.toss(e.x, e.z); v.nade(e); break;
+      case "boom": s.blast(e.x, e.z, true); v.boom(e); break;
       case "dash": s.dash(e.x, e.z); if (e.id !== me) v.puff(e.x, e.y, e.z, color(e.id)); break;
       case "pad": s.pad(e.x, e.z); v.puff(e.x, e.y, e.z, "#7dff8a", 2.2); break;
       case "pickup": {

@@ -14,20 +14,20 @@ const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
 export const encodeFpsInput = (i: FpsInput) => [
   i.seq, Math.round(i.mf * 100), Math.round(i.ms * 100), Math.round(wrap(i.yaw) * 1e4), Math.round(i.pitch * 1e4),
-  (i.fire ? 1 : 0) | (i.jump ? 2 : 0) | (i.dash ? 4 : 0) | (i.weapon << 3), Math.max(0, Math.round(i.view * 4)),
+  (i.fire ? 1 : 0) | (i.jump ? 2 : 0) | (i.dash ? 4 : 0) | (i.weapon << 3) | (i.nade ? 128 : 0), Math.max(0, Math.round(i.view * 4)),
 ];
 export function decodeFpsInput(r: unknown): FpsInput | null {
   if (!Array.isArray(r) || r.length !== 7) return null;
   const [seq, mf, ms, yaw, pitch, b, view] = r;
   if (!Number.isInteger(seq) || !num(seq, 1, 2 ** 40) || !num(mf, -100, 100) || !num(ms, -100, 100) || !num(yaw, -31416, 31416)
-    || !num(pitch, -15600, 15600) || !Number.isInteger(b) || !num(b, 0, WEAPON_IDS.length * 8 - 1) || !num(view, 0, 2 ** 40)) return null;
-  return { seq, mf: mf / 100, ms: ms / 100, yaw: yaw / 1e4, pitch: pitch / 1e4, fire: !!(b & 1), jump: !!(b & 2), dash: !!(b & 4), weapon: b >> 3, view: view / 4 };
+    || !num(pitch, -15600, 15600) || !Number.isInteger(b) || !num(b, 0, 255) || ((b >> 3) & 15) >= WEAPON_IDS.length || !num(view, 0, 2 ** 40)) return null;
+  return { seq, mf: mf / 100, ms: ms / 100, yaw: yaw / 1e4, pitch: pitch / 1e4, fire: !!(b & 1), jump: !!(b & 2), dash: !!(b & 4), nade: !!(b & 128), weapon: (b >> 3) & 15, view: view / 4 };
 }
 export const quantizeFps = (i: FpsInput): FpsInput => decodeFpsInput(encodeFpsInput(i))!;
 
 const KEYS = [
   "alive", "level", "x", "y", "z", "vx", "vy", "vz", "yaw", "pitch", "ground", "dashT", "dashCd", "dashX", "dashZ",
-  "weapon", "switchT", "cd", "charge", "warmT", "protT", "lock", "shotN",
+  "weapon", "switchT", "cd", "charge", "warmT", "protT", "lock", "shotN", "nades", "nadeCd", "nadeN",
 ] as const satisfies readonly Exclude<keyof FpsBody, "ammo">[];
 /** A munição vai no fim, uma casa por arma. */
 export const encodeFpsBody = (b: FpsBody) => [...KEYS.map((k) => Math.round(+b[k] * 1e5) / 1e5), ...b.ammo];

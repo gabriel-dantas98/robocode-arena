@@ -1,7 +1,7 @@
 /** Bots do modo em primeira pessoa: navegam pelos dois andares e devolvem a mesma entrada de uma pessoa. */
 import { angleDiff } from "../sim";
 import { DT, type BotLevel } from "../content";
-import { FPS, FPS_BOTS, WEAPON_IDS, WEAPONS, type FpsMap, type FpsPickup, type WeaponId } from "./content";
+import { FPS, FPS_BOTS, NADE, WEAPON_IDS, WEAPONS, type FpsMap, type FpsPickup, type WeaponId } from "./content";
 import { ammoOf, fpsMaxHp, idleFps, sees, stuck, type FpsInput, type FpsPlayer, type FpsState } from "./sim";
 
 type Pt = { x: number; y: number; z: number };
@@ -107,6 +107,14 @@ const choose = (me: FpsPlayer, d: number) => {
   return WEAPON_IDS.indexOf(PICK[at < 0 ? 1 : at].find((w) => ammoOf(me, WEAPON_IDS.indexOf(w)) > 0)!);
 };
 
+/** Inclinação que faz a granada cair no ponto, ou nulo se está perto ou longe demais. */
+function lob(me: Pt, to: Pt): number | null {
+  const d = Math.hypot(to.x - me.x, to.z - me.z), drop = to.y - me.y - FPS.eye;
+  if (d < 6 || d > 20) return null;
+  for (let a = -0.5; a < 0.8; a += 0.05) { const t = d / (Math.cos(a) * NADE.speed); if (t < NADE.fuse && (Math.sin(a) * NADE.speed + NADE.up) * t - (NADE.gravity / 2) * t * t >= drop) return a; }
+  return null;
+}
+
 export class FpsBot {
   private rng: number;
   private foe = -1;
@@ -187,6 +195,13 @@ export class FpsBot {
     const c = Math.cos(i.yaw), n = Math.sin(i.yaw), len = Math.max(1, Math.hypot(dirX, dirZ));
     i.mf = (dirX * c + dirZ * n) / len;
     i.ms = (-dirX * n + dirZ * c) / len;
+
+    // Granada: em quem está à vista, ou onde alguém acabou de se esconder.
+    const spot = foe && this.seenFor > L.react ? foe : !foe && this.lostFor > 0.25 && this.lostFor < 1.5 ? this.last : null;
+    if (spot && me.nades > 0 && me.nadeCd <= 0 && this.rand() < (foe ? 0.006 : 0.02) * L.strafe) {
+      const throwAt = lob(me, spot);
+      if (throwAt !== null) { i.nade = true; i.yaw = Math.atan2(spot.z - me.z, spot.x - me.x) + (this.rand() - 0.5) * L.error; i.pitch = throwAt; }
+    }
 
     // Preso em um canto: pula e refaz a rota.
     this.stillFor = (dirX || dirZ) && Math.hypot(me.x - this.was.x, me.z - this.was.z) < 0.02 ? this.stillFor + DT : 0;

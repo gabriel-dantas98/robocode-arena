@@ -44,6 +44,12 @@ export const FPS = {
   rewind: 24, overtime: 60, xpKill: 2, xpAssist: 1,
 } as const;
 
+/** Fork bomb: a granada. Quica e explode no fim do pavio. */
+export const NADE = {
+  start: 2, max: 3, /** Segundos entre um lançamento e outro. */ wait: 0.8, fuse: 1.5, speed: 17, up: 3, gravity: 20, half: 0.13, bounce: 0.45, grip: 0.7,
+  blast: { radius: 4.5, damage: 95 }, accent: "#ff4fa3",
+} as const;
+
 /** Caixa sólida, dos cantos mínimos aos máximos. */
 export type Solid = { x0: number; y0: number; z0: number; x1: number; y1: number; z1: number; mat: "wall" | "deck" | "step" | "rack" | "pod" | "rail" | "core" | "roof" };
 export type Pad = { x: number; z: number; /** Onde cai quem anda na direção sugerida; usado pelos bots. */ to: [number, number, number] };

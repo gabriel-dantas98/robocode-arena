@@ -1,5 +1,5 @@
 /** Parte do HUD que só existe em primeira pessoa. */
-import { FPS, LADDER, RUNG, WEAPON_IDS, WEAPONS } from "../../shared/fps/content";
+import { FPS, LADDER, NADE, RUNG, WEAPON_IDS, WEAPONS } from "../../shared/fps/content";
 import { ammoOf, dashTime, fpsMaxHp, type FpsBody } from "../../shared/fps/sim";
 import { el } from "../ui/dom";
 
@@ -8,6 +8,7 @@ export class FpsHud {
   private cache = new Map<string, unknown>();
   private cross = el("div", { cls: "cross" }, el("i"), el("i"), el("i"), el("i"), el("u"), el("s"), el("b"));
   private slots = WEAPON_IDS.map((id, i) => el("div", { cls: "slot", "data-weapon": id, style: `--c:${WEAPONS[id].accent}` }, el("kbd", {}, i + 1), el("span", {}, WEAPONS[id].name), el("b")));
+  private nade = el("div", { cls: "slot nade", style: `--c:${NADE.accent}` }, el("kbd", {}, "G"), el("span", {}, "Fork bomb"), el("b"));
   /** Gun Game: a sequência de armas, com um marcador por eliminação. */
   private rungs = LADDER.map((id) => el("div", { cls: "rung", "data-weapon": id, style: `--c:${WEAPONS[id].accent}` }, el("span", {}, WEAPONS[id].name), el("div", { cls: "pips" }, Array.from({ length: RUNG }, () => el("i")))));
   private ladder = el("div", { cls: "ladder", hidden: true }, this.rungs);
@@ -18,7 +19,7 @@ export class FpsHud {
   private scope = el("div", { cls: "scope", hidden: true });
   private low = el("div", { cls: "lowhp" });
   private numbers: { e: HTMLElement; x: number; y: number; z: number; life: number }[] = [];
-  readonly root = el("div", { cls: "fps" }, this.low, this.scope, this.tags, this.cross, el("div", { cls: "arms" }, this.dash), el("div", { cls: "belt" }, this.slots), this.ladder, this.hint);
+  readonly root = el("div", { cls: "fps" }, this.low, this.scope, this.tags, this.cross, el("div", { cls: "arms" }, this.dash), el("div", { cls: "belt" }, this.slots, this.nade), this.ladder, this.hint);
 
   constructor(parent: HTMLElement) { parent.prepend(this.root); }
   private set(k: string, v: unknown, f: () => void) { if (this.cache.get(k) !== v) { this.cache.set(k, v); f(); } }
@@ -41,6 +42,7 @@ export class FpsHud {
       this.cross.style.setProperty("--p", String(b.charge));
       this.set("w", b.weapon, () => this.slots.forEach((s, i) => s.classList.toggle("on", i === b.weapon)));
       this.slots.forEach((s, i) => { const n = ammoOf(b, i), t = n === Infinity ? "∞" : String(n); this.set(`a${i}`, t, () => { s.lastElementChild!.textContent = t; s.hidden = n <= 0; }); });
+      this.set("nades", b.nades, () => { this.nade.lastElementChild!.textContent = String(b.nades); this.nade.classList.toggle("out", !b.nades); });
       const guns = b.lock > 0;
       this.set("guns", guns, () => { this.slots[0].parentElement!.hidden = guns; this.ladder.hidden = !guns; });
       if (guns) this.set("kills", `${o.kills}/${b.weapon}`, () => this.rungs.forEach((r, i) => {

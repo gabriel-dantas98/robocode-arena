@@ -304,6 +304,8 @@ table { border-collapse: collapse; width: 100%; }
 .cross b.head { --k: #ffd43b; }
 .cross b.kill { --k: var(--bad); }
 .arms { position: absolute; left: 50%; bottom: 26px; transform: translateX(-50%); grid-auto-flow: column; display: grid; gap: 6px; }
+.slot.nade { margin-top: 5px; }
+.slot.nade.out { opacity: 0.45; }
 .belt { position: absolute; right: 28px; bottom: 26px; display: grid; gap: 3px; width: 184px; }
 .slot { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; padding: 3px 12px; background: #0a101698; color: #cfdae3; border-right: 4px solid #ffffff30; font-size: 16px; font-weight: 600; line-height: 1.35; transition: transform .1s; }
 .slot kbd { font: 600 13px Oxanium, sans-serif; padding: 0 7px; background: #e9f1f6; color: #0b1218; border-radius: 3px; text-shadow: none; }

@@ -1,6 +1,6 @@
 /** Simulação em primeira pessoa. O movimento e os tiros são os mesmos no navegador e no servidor. */
 import { DT, LEVEL_XP, MAX_LEVEL, MODES } from "../content";
-import { FPS, LADDER, rungOf, WEAPON_IDS, WEAPONS, type FpsMap, type FpsMapId, type Solid } from "./content";
+import { FPS, LADDER, NADE, rungOf, WEAPON_IDS, WEAPONS, type FpsMap, type FpsMapId, type Solid } from "./content";
 import { FPS_MAPS } from "./maps";
 import { liveMap, POD, startPods, stepPods } from "./pods";
 
@@ -8,11 +8,11 @@ export type FpsInput = {
   seq: number;
   /** Frente e lado, no referencial de quem joga. */
   mf: number; ms: number; yaw: number; pitch: number;
-  fire: boolean; jump: boolean; dash: boolean;
+  fire: boolean; jump: boolean; dash: boolean; /** Lança uma granada. */ nade: boolean;
   /** Arma pedida: índice em `WEAPON_IDS`. */ weapon: number;
   /** Tick do servidor que estava na tela; é nele que o tiro é conferido. */ view: number;
 };
-export const idleFps = (yaw = 0): FpsInput => ({ seq: 0, mf: 0, ms: 0, yaw, pitch: 0, fire: false, jump: false, dash: false, weapon: 0, view: 0 });
+export const idleFps = (yaw = 0): FpsInput => ({ seq: 0, mf: 0, ms: 0, yaw, pitch: 0, fire: false, jump: false, dash: false, nade: false, weapon: 0, view: 0 });
 
 /** Tudo o que o navegador prevê. */
 export type FpsBody = {
@@ -21,6 +21,7 @@ export type FpsBody = {
   ground: boolean; dashT: number; dashCd: number; dashX: number; dashZ: number;
   weapon: number; switchT: number; cd: number; charge: number; warmT: number; /** Munição de cada arma, na ordem de `WEAPON_IDS`. */ ammo: number[]; protT: number;
   /** Gun Game: índice da arma imposta, mais 1; 0 deixa escolher. */ lock: number;
+  /** Granadas na mão, espera até a próxima e quantas já lançou. */ nades: number; nadeCd: number; nadeN: number;
   /** Tiros dados: semeia a dispersão, igual nos dois lados. */ shotN: number;
 };
 export type FpsPlayer = FpsBody & {
@@ -32,7 +33,10 @@ export type FpsPlayer = FpsBody & {
 export type FpsEvent =
   | { k: "shot"; id: number; n: number; w: number; x: number; y: number; z: number; yaw: number; pitch: number }
   | { k: "hit"; id: number; by: number; d: number; head: boolean; x: number; y: number; z: number }
-  | { k: "kill"; id: number; by: number; as: number[]; w: number; head: boolean; x: number; y: number; z: number }
+  | { k: "kill"; id: number; by: number; as: number[]; /** Arma; -1 é a granada. */ w: number; head: boolean; x: number; y: number; z: number }
+  /** Granada lançada, com a velocidade: cada navegador refaz o voo. */
+  | ({ k: "nade"; id: number; n: number } & Flight)
+  | { k: "boom"; id: number; n: number; x: number; y: number; z: number }
   | { k: "spawn"; id: number }
   | { k: "pickup"; id: number; i: number }
   | { k: "dash"; id: number; x: number; y: number; z: number }
@@ -47,6 +51,7 @@ export type FpsState = {
   /** Gun Game. */ guns: boolean;
   map: FpsMap; tick: number; time: number; goal: number; overtime: boolean; over: boolean; winner: number;
   players: FpsPlayer[]; /** Segundos até voltar; 0 é disponível. */ pickups: number[]; events: FpsEvent[]; rng: number;
+  nades: (Flight & { id: number; n: number; /** Segundos até explodir. */ t: number })[];
   /** Pods de pé, segundos até a próxima mudança, trocas feitas e o node fora do ar (-1: nenhum). */ cluster: { pods: string; t: number; rolls: number; node: number };
 };
 
@@ -55,7 +60,7 @@ export function createFps(o: { seed: number; duration?: number; goal?: number; m
   return {
     guns,
     map, tick: 0, time: o.duration ?? mode.duration, goal: o.goal ?? mode.goal, overtime: false, over: false, winner: -1,
-    players: [], pickups: map.pickups.map((p) => (guns && p.kind !== "health" ? Infinity : 0)), events: [], rng: o.seed >>> 0, cluster: { pods, t: POD.rest, rolls: 0, node: -1 },
+    players: [], pickups: map.pickups.map((p) => (guns && p.kind !== "health" ? Infinity : 0)), events: [], nades: [], rng: o.seed >>> 0, cluster: { pods, t: POD.rest, rolls: 0, node: -1 },
   };
 }
 const mix = (n: number) => {
@@ -114,14 +119,37 @@ function walk(m: FpsMap, b: FpsBody, dx: number, dz: number) {
 
 // ───────────────────────── movimento e gatilho ─────────────────────────
 
-export type FpsActs = { shot: boolean; dash: boolean; pad: boolean; jump: boolean };
+/** Granada no ar. */
+export type Flight = { x: number; y: number; z: number; vx: number; vy: number; vz: number };
+export function launch(b: FpsBody): Flight {
+  const c = Math.cos(b.pitch) * NADE.speed;
+  return { x: b.x, y: b.y + FPS.eye - 0.1, z: b.z, vx: Math.cos(b.yaw) * c + b.vx * 0.4, vy: Math.sin(b.pitch) * NADE.speed + NADE.up, vz: Math.sin(b.yaw) * c + b.vz * 0.4 };
+}
+/** Um tick de voo, quicando no que encontrar. Devolve a força da batida. */
+export function fly(m: FpsMap, o: Flight): number {
+  const r = NADE.half;
+  let knock = 0;
+  o.vy -= NADE.gravity * DT;
+  for (const [a, v] of [["x", "vx"], ["z", "vz"], ["y", "vy"]] as const) {
+    const was = o[a];
+    o[a] += o[v] * DT;
+    if (o.y >= r && !m.solids.some((s) => o.x + r > s.x0 && o.x - r < s.x1 && o.y + r > s.y0 && o.y - r < s.y1 && o.z + r > s.z0 && o.z - r < s.z1)) continue;
+    o[a] = was;
+    knock = Math.max(knock, Math.abs(o[v]));
+    o[v] *= -NADE.bounce;
+    if (a === "y") { o.vx *= NADE.grip; o.vz *= NADE.grip; if (Math.abs(o.vy) < 1) o.vy = 0; }
+  }
+  return knock;
+}
+
+export type FpsActs = { nade: boolean; shot: boolean; dash: boolean; pad: boolean; jump: boolean };
 const cool = (v: number) => (v > DT * 1.001 ? v - DT : 0);
 export const ammoOf = (b: Pick<FpsBody, "ammo" | "lock">, w: number) => (b.lock ? (w === b.lock - 1 ? Infinity : 0) : WEAPONS[WEAPON_IDS[w]].ammo ? b.ammo[w] : Infinity);
 
 export function control(m: FpsMap, b: FpsBody, i: FpsInput): FpsActs {
-  const acts: FpsActs = { shot: false, dash: false, pad: false, jump: false };
+  const acts: FpsActs = { nade: false, shot: false, dash: false, pad: false, jump: false };
   if (!b.alive) return acts;
-  for (const k of ["dashCd", "switchT", "cd", "warmT", "protT"] as const) b[k] = cool(b[k]);
+  for (const k of ["dashCd", "switchT", "cd", "warmT", "protT", "nadeCd"] as const) b[k] = cool(b[k]);
   b.yaw = i.yaw;
   b.pitch = i.pitch;
 
@@ -161,6 +189,8 @@ export function control(m: FpsMap, b: FpsBody, i: FpsInput): FpsActs {
     if (slide(m, down, "y", -FPS.step)) { b.y = down.y; b.vy = 0; b.ground = true; }
     else b.y = y + vy * DT;
   }
+
+  if (i.nade && b.nades > 0 && b.nadeCd <= 0) { b.nades--; b.nadeN++; b.nadeCd = NADE.wait; b.protT = 0; acts.nade = true; }
 
   // Arma: troca, carga e disparo.
   const want = b.lock ? b.lock - 1 : i.weapon;
@@ -228,6 +258,17 @@ export function pastOf(p: FpsPlayer, view: number): Pos {
   return h[0] ?? p;
 }
 
+/** Quem uma explosão alcança, e com quanto dano: só quem está à vista do ponto. */
+function splash<T extends Pos>(m: FpsMap, p: Pos, blast: { radius: number; damage: number }, foes: T[]): [T, number][] {
+  const gap = (v: number, lo: number, hi: number) => Math.max(lo - v, 0, v - hi);
+  return foes.flatMap((f): [T, number][] => {
+    const d = Math.hypot(gap(p.x, f.x - FPS.hitHalf, f.x + FPS.hitHalf), gap(p.y, f.y, f.y + FPS.height), gap(p.z, f.z - FPS.hitHalf, f.z + FPS.hitHalf));
+    if (d >= blast.radius) return [];
+    const to = { x: f.x - p.x, y: f.y + 0.9 - p.y, z: f.z - p.z }, len = Math.hypot(to.x, to.y, to.z) || 1;
+    if (castWorld(m, { ...p, dx: to.x / len, dy: to.y / len, dz: to.z / len }, len) < len - 0.01) return [];
+    return [[f, blast.damage * (1 - 0.7 * (d / blast.radius))]];
+  });
+}
 export type Strike = { d: number; head: boolean; x: number; y: number; z: number };
 /** Quem um tiro atinge e com quanto dano. O navegador usa a mesma conta para mostrar o acerto na hora. */
 export function strike<T extends Pos>(m: FpsMap, o: Parameters<typeof raysOf>[0], level: number, foes: T[]): Map<T, Strike> {
@@ -250,15 +291,7 @@ export function strike<T extends Pos>(m: FpsMap, o: Parameters<typeof raysOf>[0]
     if (w.blast && best < w.range) {
       // A explosão pega quem está perto e à vista do ponto de impacto.
       const back = Math.max(0, best - 0.15), p = { x: r.x + r.dx * back, y: r.y + r.dy * back, z: r.z + r.dz * back };
-      for (const f of foes) {
-        if (f === who) continue;
-        const gap = (v: number, lo: number, hi: number) => Math.max(lo - v, 0, v - hi);
-        const d = Math.hypot(gap(p.x, f.x - FPS.hitHalf, f.x + FPS.hitHalf), gap(p.y, f.y, f.y + FPS.height), gap(p.z, f.z - FPS.hitHalf, f.z + FPS.hitHalf));
-        if (d >= w.blast.radius) continue;
-        const to = { x: f.x - p.x, y: f.y + 0.9 - p.y, z: f.z - p.z }, len = Math.hypot(to.x, to.y, to.z) || 1;
-        if (castWorld(m, { ...p, dx: to.x / len, dy: to.y / len, dz: to.z / len }, len) < len - 0.01) continue;
-        sum.set(f, { d: w.blast.damage * (1 - 0.7 * (d / w.blast.radius)) * power, head: false, x: f.x, y: f.y + 0.9, z: f.z });
-      }
+      for (const [f, d] of splash(m, p, w.blast, foes)) if (f !== who) sum.set(f, { d: d * power, head: false, x: f.x, y: f.y + 0.9, z: f.z });
     }
     if (!who) continue;
     const x = r.x + r.dx * best, y = r.y + r.dy * best, z = r.z + r.dz * best;
@@ -282,7 +315,7 @@ function shoot(s: FpsState, p: FpsPlayer, view: number) {
   if (sum.size) p.hits++;
   for (const [f, h] of sum) harm(s, f.t, h.d, p, h);
 }
-function harm(s: FpsState, t: FpsPlayer, amount: number, by: FpsPlayer, h: { head: boolean; x: number; y: number; z: number }) {
+function harm(s: FpsState, t: FpsPlayer, amount: number, by: FpsPlayer, h: { head: boolean; x: number; y: number; z: number }, w = by.weapon) {
   if (!t.alive || t.protT > 0 || s.over) return;
   const d = Math.min(t.hp, amount);
   t.hp -= amount;
@@ -296,13 +329,20 @@ function harm(s: FpsState, t: FpsPlayer, amount: number, by: FpsPlayer, h: { hea
   t.deaths++;
   const since = s.tick - FPS.assistWindow / DT;
   const as = t.hurtBy.filter((x) => x.id !== by.id && x.tick >= since && s.players.some((p) => p.id === x.id)).map((x) => x.id);
-  s.events.push({ k: "kill", id: t.id, by: by.id, as, w: by.weapon, head: h.head, x: t.x, y: t.y, z: t.z });
+  s.events.push({ k: "kill", id: t.id, by: by.id, as, w, head: h.head, x: t.x, y: t.y, z: t.z });
   for (const p of s.players) if (as.includes(p.id)) { p.assists++; gain(s, p, FPS.xpAssist, "patch"); }
+  if (!s.guns) by.nades = Math.min(NADE.max, by.nades + 1);
   by.kills++; by.score++; by.streak++;
   by.bestStreak = Math.max(by.bestStreak, by.streak);
   gain(s, by, FPS.xpKill, "minor");
   const lock = s.guns ? lockOf(by.score) : 0;
   if (lock !== by.lock) { by.lock = lock; s.events.push({ k: "gun", id: by.id, w: lock - 1 }); }
+}
+function burst(s: FpsState, o: FpsState["nades"][number]) {
+  const at = { x: o.x, y: o.y + 0.15, z: o.z }, by = s.players.find((p) => p.id === o.id);
+  s.events.push({ k: "boom", id: o.id, n: o.n, x: o.x, y: o.y, z: o.z });
+  if (!by) return;
+  for (const [t, d] of splash(s.map, at, NADE.blast, s.players.filter((p) => p !== by && p.alive))) harm(s, t, d * (1 + FPS.damagePerLevel * (by.level - 1)), by, { head: false, x: t.x, y: t.y + 0.9, z: t.z }, -1);
 }
 const lockOf = (score: number) => WEAPON_IDS.indexOf(LADDER[rungOf(score)]) + 1;
 function gain(s: FpsState, p: FpsPlayer, xp: number, bump: "minor" | "patch") {
@@ -322,7 +362,7 @@ function gain(s: FpsState, p: FpsPlayer, xp: number, bump: "minor" | "patch") {
 export function addPlayer(s: FpsState, id: number): FpsPlayer {
   const p: FpsPlayer = {
     id, alive: false, level: 1, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0, ground: true, dashT: 0, dashCd: 0, dashX: 0, dashZ: 0,
-    weapon: 0, switchT: 0, cd: 0, charge: 0, warmT: 0, ammo: WEAPON_IDS.map(() => 0), protT: 0, lock: s.guns ? lockOf(0) : 0, shotN: 0,
+    weapon: 0, switchT: 0, cd: 0, charge: 0, warmT: 0, ammo: WEAPON_IDS.map(() => 0), protT: 0, lock: s.guns ? lockOf(0) : 0, shotN: 0, nades: 0, nadeCd: 0, nadeN: 0,
     hp: 0, respawnT: 0, calmT: 0, bornAt: 0, score: 0, kills: 0, deaths: 0, assists: 0, dealt: 0, streak: 0, bestStreak: 0, shots: 0, hits: 0,
     xp: 0, minor: 0, patch: 0, hurtBy: [], past: [],
   };
@@ -345,7 +385,7 @@ function spawn(s: FpsState, p: FpsPlayer) {
   }).sort((q, r) => r.v - q.v)[0].a;
   Object.assign(p, {
     alive: true, x, y, z, vx: 0, vy: 0, vz: 0, ground: true, yaw: view, pitch: 0, hp: fpsMaxHp(p.level), dashT: 0, dashCd: 0,
-    weapon: p.lock ? p.lock - 1 : 0, switchT: 0, cd: 0, charge: 0, warmT: 0, ammo: WEAPON_IDS.map((w) => (w === "rust" && p.level >= 4 ? WEAPONS.rust.ammo : 0)), protT: FPS.protection,
+    weapon: p.lock ? p.lock - 1 : 0, switchT: 0, cd: 0, charge: 0, warmT: 0, ammo: WEAPON_IDS.map((w) => (w === "rust" && p.level >= 4 ? WEAPONS.rust.ammo : 0)), protT: FPS.protection, nades: s.guns ? 0 : NADE.start, nadeCd: 0,
     respawnT: 0, calmT: 0, bornAt: s.tick, hurtBy: [], past: [{ k: s.tick, x, y, z }],
   });
   s.events.push({ k: "spawn", id: p.id });
@@ -385,12 +425,15 @@ export function stepFps(s: FpsState, inputs: Map<number, FpsInput | FpsInput[]>)
       const acts = control(s.map, p, i);
       if (acts.dash) s.events.push({ k: "dash", id: p.id, x: p.x, y: p.y, z: p.z });
       if (acts.pad) s.events.push({ k: "pad", id: p.id, x: p.x, y: p.y, z: p.z });
+      if (acts.nade) { const o = { id: p.id, n: p.nadeN, ...launch(p) }; s.nades.push({ ...o, t: NADE.fuse }); s.events.push({ k: "nade", ...o }); }
       if (acts.shot) shoot(s, p, i.view);
     }
     p.calmT += DT;
     if (p.calmT > FPS.calm) p.hp = Math.min(fpsMaxHp(p.level), p.hp + FPS.regen * DT);
     collect(s, p);
   }
+  for (const o of s.nades) { fly(s.map, o); o.t -= DT; if (o.t <= 0) burst(s, o); }
+  s.nades = s.nades.filter((o) => o.t > 0);
   for (const p of s.players) if (p.alive) { p.past.push({ k: s.tick, x: p.x, y: p.y, z: p.z }); if (p.past.length > FPS.rewind + 4) p.past.shift(); }
 
   s.time = Math.max(0, s.time - DT);

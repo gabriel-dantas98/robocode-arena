@@ -167,6 +167,9 @@ export class Sound {
   blast(x: number, z: number, big: boolean) {
     this.play(this.near(x, z), (o) => { const k = big ? 1 : 0.6; this.tone({ f: 150 * k + 40, to: 28, t: 0.6 * k, v: 0.9 * k }, o); this.hiss({ t: 0.6 * k, v: 0.7 * k, f: 2200, to: 110 }, o); });
   }
+  toss(x: number, z: number) { this.play(this.near(x, z), (o) => this.hiss({ t: 0.16, v: 0.3, f: 900, to: 2600, type: "bandpass", q: 1.2 }, o)); }
+  /** Granada quicando ou prestes a explodir. */
+  tick(x: number, z: number) { this.play(this.near(x, z), (o) => this.tone({ f: 1500, to: 900, t: 0.05, type: "square", v: 0.12, cut: 3000 }, o)); }
   own(x: number, z: number) { this.play(this.near(x, z), (o) => this.tone({ f: 1800, to: 2600, t: 0.12, type: "triangle", v: 0.22 }, o)); }
   pod(x: number, z: number, up: boolean) { this.play(this.near(x, z), (o) => this.tone({ f: up ? 320 : 640, to: up ? 760 : 160, t: 0.18, type: "square", v: 0.12, cut: 2000 }, o)); }
   charged() { this.play(FULL, (o) => { const t = this.ctx!.currentTime; [74, 81].forEach((n, i) => this.tone({ f: hz(n), t: 0.22, type: "triangle", v: 0.2, at: t + i * 0.09 }, o)); }); }

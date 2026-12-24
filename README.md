@@ -58,6 +58,7 @@ Primeira pessoa, todos contra todos, em três mapas. Vence quem fizer 20 elimina
 | Atirar / Aproximar | Botão esquerdo / direito | RT / LT |
 | Pular / Dash | Espaço / Shift | A / B |
 | Trocar arma | 1 a 9, Q ou roda | Y |
+| Granada | G | RB |
 | Marreta | F | X |
 
 | Arma | Tipo | Onde |
@@ -65,6 +66,8 @@ Primeira pessoa, todos contra todos, em três mapas. Vence quem fizer 20 elimina
 | Go | Metralhadora, munição infinita | Você já começa com ela |
 | Rust | Escopeta | Em quatro pontos do mapa |
 | Lambda | Sniper que carrega antes de atirar. Depois do primeiro tiro fica quente e sai mais rápido | No topo do control plane |
+
+A granada é a **fork bomb**: quica, explode 1,5 s depois de lançada e pega quem estiver à vista em até 4,5 m, menos quem lançou. São 2 por vida e mais 1 a cada eliminação, até 3. Não existe no Gun Game. Os números ficam em `NADE`, em `src/shared/fps/content.ts`.
 
 Bases verdes lançam para o andar de cima. O botão direito aproxima a mira; na Lambda, vira luneta. A versão do robô sobe com eliminações, como nos tanques. Sensibilidade e campo de visão ficam em Opções. O canto superior esquerdo mostra FPS e atraso da rede (ms), nos dois modos; dá para desligar em Opções.
 
