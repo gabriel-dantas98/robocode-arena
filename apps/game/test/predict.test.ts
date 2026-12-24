@@ -5,12 +5,12 @@ import { encodeBody, encodeShared, quantize, type SnapMsg } from "../src/shared/
 import { addTank, createState, idleInput, random, step, type Input } from "../src/shared/sim";
 
 /** Canal ordenado, como TCP: uma mensagem atrasada segura as seguintes. */
-function channel<T>(rng: { rng: number }) {
+function channel<T>(rng: { rng: number }, delay: number) {
   const q: { at: number; m: T }[] = [];
   let last = 0;
   return {
     send(now: number, m: T) {
-      let d = 0.05 + (random(rng) - 0.5) * 0.02;
+      let d = delay + (random(rng) - 0.5) * 0.02;
       if (random(rng) < 0.02) d += 0.2;
       last = Math.max(last, now + d);
       q.push({ at: last, m });
@@ -19,13 +19,13 @@ function channel<T>(rng: { rng: number }) {
   };
 }
 
-test("predição converge com 100 ms de ida e volta, variação e atrasos", () => {
+for (const rtt of [100, 160]) test(`predição converge com ${rtt} ms de ida e volta, variação e atrasos`, () => {
   const rng = { rng: 42 };
   const s = createState({ mode: "ffa", seed: 3 });
   const tank = addTank(s, { id: 1, cls: "lambda" });
   addTank(s, { id: 2, cls: "docker" });
   const member = { queue: [] as Input[], last: idleInput(), ack: 0 };
-  const up = channel<Input[]>(rng), down = channel<SnapMsg>(rng);
+  const up = channel<Input[]>(rng, rtt / 2000), down = channel<SnapMsg>(rng, rtt / 2000);
   const p = new Predictor(), it = new Interpolator();
   const fixes: number[] = [];
   let batch: Input[] = [], seq = 0, mx = 0, mz = 0;
@@ -46,7 +46,7 @@ test("predição converge com 100 ms de ida e volta, variação e atrasos", () =
   }
   fixes.sort((a, b) => a - b);
   const at = (f: number) => fixes[Math.floor(fixes.length * f)];
-  console.log("correção (u): p50", at(0.5).toFixed(4), "p95", at(0.95).toFixed(3), "máx", at(0.9999).toFixed(2));
+  console.log(rtt, "ms, correção (u): p50", at(0.5).toFixed(4), "p95", at(0.95).toFixed(3), "máx", at(0.9999).toFixed(2));
   expect(at(0.5)).toBeLessThan(0.02);
   expect(at(0.95)).toBeLessThan(0.5);
   expect(Math.hypot(p.body!.x - tank.x, p.body!.z - tank.z)).toBeLessThan(0.01);

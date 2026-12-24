@@ -3,6 +3,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createApp } from "../src/server/app";
+import { createHub } from "../src/server/hub";
 import { nextInput } from "../src/server/room";
 import { decodeTank, PROTOCOL } from "../src/shared/protocol";
 import { idleInput } from "../src/shared/sim";
@@ -145,6 +146,17 @@ describe("salas", () => {
 });
 
 describe("robustez", () => {
+  test("o laço para quando não há ninguém e volta na próxima conexão", async () => {
+    const hub = createHub({ version: "t", maxConnections: 2, maxRooms: 1, countdown: 0, log: () => {} });
+    expect(hub.awake).toBe(false);
+    for (let k = 0; k < 2; k++) {
+      const s = hub.open({ send() {}, close() {}, buffered: () => 0 });
+      expect(hub.awake).toBe(true);
+      hub.closed(s);
+      await until(() => !hub.awake);
+    }
+    hub.stop();
+  });
   test("abuso encerra a conexão", async () => {
     const c = await new Client().open();
     for (let k = 0; k < 25; k++) c.ws.send("lixo");

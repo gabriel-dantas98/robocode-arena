@@ -1,0 +1,7 @@
+# Lido só pela Cloudflare. No contêiner, os mesmos cabeçalhos vêm de src/server/hub.ts.
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: same-origin
+  Content-Security-Policy: default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ws: wss:; frame-ancestors 'self'
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable

@@ -8,7 +8,7 @@ docker compose up -d --build
 
 Abra **http://localhost:7610**. Para jogar com o time, use o IP ou o domínio da máquina no lugar de `localhost`.
 
-Para jogar pela internet, veja [Cloudflare Tunnel](docs/DEPLOY.md#jogar-pela-internet-com-cloudflare-tunnel): um comando gera o link.
+Para jogar pela internet sem máquina própria, [publique na Cloudflare](docs/DEPLOY.md#cloudflare). Cabe no plano grátis.
 
 | Endereço | O que é |
 |---|---|
@@ -64,7 +64,7 @@ bun run check && bun run test
 | Pasta | Conteúdo |
 |---|---|
 | `src/shared` | Regras, mapas, balanceamento (`content.ts`), bots e protocolo. Roda no servidor e no navegador |
-| `src/server` | Salas, HTTP e WebSocket. O servidor decide movimento, tiros e placar |
+| `src/server` | Salas, HTTP e WebSocket. O servidor decide movimento, tiros e placar. `hub.ts` é o núcleo; `app.ts` é a entrada para Bun, e `deploy/cloudflare/worker.ts`, para a Cloudflare |
 | `src/client` | Three.js, predição, som sintetizado e telas |
 
 Testes no navegador, com uma partida curta no servidor:

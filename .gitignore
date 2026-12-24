@@ -1,5 +1,7 @@
 node_modules/
 dist/
+.cloudflare/
+.wrangler/
 e2e/artifacts/
 *.log
 .DS_Store
