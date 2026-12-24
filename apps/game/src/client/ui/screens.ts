@@ -166,7 +166,7 @@ export function result(e: EndMsg, me: number, o: { room: Fn; leave: Fn }) {
       el("thead", {}, el("tr", {}, ["Jogador", "Pontos", "Elim.", "Mortes", "Assist.", "Dano", "Precisão", "Versão"].map((h) => el("th", { scope: "col" }, h)))),
       el("tbody", {}, e.rows.map((r) => el("tr", { cls: r.id === me ? "me" : "" },
         el("td", {}, el("i", { style: `background:${e.mode === "teams" ? TEAMS[r.team].color : r.color}` }), r.name),
-        [r.score, r.kills, r.deaths, r.assists, r.dealt, `${Math.round(r.accuracy * 100)}%`, versionName(r.level)].map((v) => el("td", {}, v))))))),
+        [r.score, r.kills, r.deaths, r.assists, r.dealt, `${Math.round(r.accuracy * 100)}%`, versionName(r.level, r.minor, r.patch)].map((v) => el("td", {}, v))))))),
     el("div", { cls: "row" }, btn("Voltar à sala", o.room, { cls: "btn main", autofocus: true }), back(o.leave, "Sair para o menu")));
 }
 

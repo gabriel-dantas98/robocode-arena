@@ -4,7 +4,7 @@ import {
 } from "./content";
 import type { Body, BulletKind, Input, SimEvent, State, Tank } from "./sim";
 
-export const PROTOCOL = 2;
+export const PROTOCOL = 3;
 
 export type Profile = { name: string; color: string; cls: ClassId };
 export type RoomConfig = { mode: ModeId; fill: number; level: BotLevel; pub: boolean; map: MapChoice };
@@ -31,7 +31,7 @@ export type RoomMsg = RoomConfig & {
 };
 export type ResultRow = Profile & {
   id: number; team: number; bot: boolean; score: number; kills: number; deaths: number;
-  assists: number; dealt: number; accuracy: number; streak: number; level: number;
+  assists: number; dealt: number; accuracy: number; streak: number; level: number; minor: number; patch: number;
 };
 export type EndMsg = {
   t: "end"; mode: ModeId; winner: number; teamScore: [number, number]; rows: ResultRow[];
@@ -42,7 +42,7 @@ export type TankRow = [
   hp: number, shield: number, flags: number,
 ];
 /** id, pontos, eliminações, mortes, assistências, versão, XP */
-export type ScoreRow = [number, number, number, number, number, number, number];
+export type ScoreRow = [id: number, score: number, kills: number, deaths: number, assists: number, level: number, xp: number, minor: number, patch: number];
 export type SnapMsg = {
   t: "s"; k: number; a: number; r: number; o: 0 | 1; g: [number, number];
   T: TankRow[]; B: [id: number, x: number, z: number, vx: number, vz: number, owner: number, kind: number][];
@@ -195,4 +195,4 @@ export const encodeShared = (s: State): SharedSnap => ({
   C: s.crates.map((c) => (c.hp > 0 ? 1 : 0)).join(""),
   P: s.pickups.map((p) => (p <= 0 ? 1 : 0)).join(""),
 });
-export const encodeScores = (s: State): ScoreRow[] => s.tanks.map((t) => [t.id, t.score, t.kills, t.deaths, t.assists, t.level, t.xp]);
+export const encodeScores = (s: State): ScoreRow[] => s.tanks.map((t) => [t.id, t.score, t.kills, t.deaths, t.assists, t.level, t.xp, t.minor, t.patch]);

@@ -295,7 +295,7 @@ export class Room {
       const p = info.get(t.id)!;
       return {
         id: t.id, name: p.name, color: p.color, cls: t.cls, bot: p.bot, team: t.team, score: t.score, kills: t.kills,
-        deaths: t.deaths, assists: t.assists, dealt: Math.round(t.dealt), streak: t.bestStreak, level: t.level,
+        deaths: t.deaths, assists: t.assists, dealt: Math.round(t.dealt), streak: t.bestStreak, level: t.level, minor: t.minor, patch: t.patch,
         accuracy: t.shots ? Math.min(1, t.hits / t.shots) : 0,
       };
     };

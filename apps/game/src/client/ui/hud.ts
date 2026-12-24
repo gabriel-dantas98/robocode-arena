@@ -91,9 +91,13 @@ export class Hud {
         this.hpFill.parentElement!.classList.toggle("low", f.hp < full * 0.35);
       });
       this.set("sh", f.shield, () => { this.shieldFill.style.width = `${Math.min(1, f.shield / RULES.firewall) * 100}%`; });
-      const xp = this.scores.find((s) => s[0] === f.me)?.[6] ?? 0, from = b.level > 1 ? LEVEL_XP[b.level - 2] : 0, to = LEVEL_XP[b.level - 1];
-      this.set("xp", `${b.level}:${xp}`, () => {
-        this.version.textContent = versionName(b.level);
+      const own = this.scores.find((s) => s[0] === f.me), xp = own?.[6] ?? 0, version = this.versionOf(f.me, b.level), from = b.level > 1 ? LEVEL_XP[b.level - 2] : 0, to = LEVEL_XP[b.level - 1];
+      this.set("xp", `${version}:${xp}`, () => {
+        if (this.version.textContent !== version) {
+          this.version.textContent = version;
+          this.version.getAnimations().forEach((a) => a.cancel());
+          this.version.animate([{ transform: "scale(1.45)" }, { transform: "none" }], { duration: 350, easing: "ease-out" });
+        }
         this.version.classList.toggle("max", b.level >= MAX_LEVEL);
         this.xp.style.width = `${to ? Math.min(1, (xp - from) / (to - from)) * 100 : 100}%`;
       });
@@ -155,11 +159,11 @@ export class Hud {
         this.labels.append(tag.root);
       }
       tag.root.style.transform = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px)`;
-      const key = `${t.name}${t.hp}${t.cls}${t.team}${t.level}`;
+      const key = `${t.name}${t.hp}${t.cls}${t.team}${this.versionOf(t.id, t.level)}`;
       if (tag.key !== key) {
         tag.key = key;
         const [ver, name] = tag.root.firstElementChild!.children;
-        ver.textContent = t.level > 1 ? `v${t.level}` : "";
+        ver.textContent = this.versionOf(t.id, t.level).slice(1).replace(" LTS", "");
         ver.className = t.level >= MAX_LEVEL ? "max" : "";
         name.textContent = t.name;
         tag.root.className = `tag ${team >= 0 && t.team === team ? "ally" : ""}`;
@@ -213,7 +217,12 @@ export class Hud {
     while (this.pops.children.length > 3) this.pops.firstElementChild!.remove();
     setTimeout(() => p.remove(), cls ? 3200 : 1500);
   }
-  levelUp(cls: Body["cls"], level: number) { this.pop(`${CLASSES[cls].name} ${versionName(level)}`, perkOf(cls, level), "up"); }
+  /** O placar só vem quando muda; até chegar o da versão nova, vale `x.0.0`. */
+  private versionOf(id: number, level: number) {
+    const s = this.scores.find((r) => r[0] === id);
+    return s && s[5] === level ? versionName(level, s[7], s[8]) : versionName(level);
+  }
+  levelUp(cls: Body["cls"], level: number) { this.pop(`${CLASSES[cls].name} ${versionName(level)}`, `Breaking change: ${perkOf(cls, level)}`, "up"); }
   damage(a: number) {
     const d = el("i", { style: `--a:${a + Math.PI}rad` });
     this.hurt.append(d);
@@ -235,7 +244,7 @@ export class Hud {
       el("thead", {}, el("tr", {}, [head, "Pontos", "Elim.", "Mortes", "Assist.", "Versão"].map((h, i) => el("th", { scope: "col", style: !i && color ? `color:${color}` : undefined }, h)))),
       el("tbody", {}, list.map((s) => {
         const p = this.people.get(s[0]);
-        return el("tr", {}, el("td", {}, el("i", { style: `background:${p?.color}` }), p?.name ?? "?", p?.bot && el("small", {}, " bot")), s.slice(1, 5).map((v) => el("td", {}, v)), el("td", {}, versionName(s[5])));
+        return el("tr", {}, el("td", {}, el("i", { style: `background:${p?.color}` }), p?.name ?? "?", p?.bot && el("small", {}, " bot")), s.slice(1, 5).map((v) => el("td", {}, v)), el("td", {}, versionName(s[5], s[7], s[8])));
       })));
     this.board.replaceChildren(...(this.mode === "teams"
       ? TEAMS.map((t, i) => table(rows.filter((s) => this.people.get(s[0])?.team === i), `Time ${t.name}`, t.color)) : [table(rows, "Jogador")]));

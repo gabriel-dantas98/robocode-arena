@@ -282,9 +282,20 @@ describe("evolução", () => {
     run(s, ticks(3.2));
     expect([t1.hp, t1.ammo]).toEqual([maxHp(t1), 4]);
   });
+  test("semver: assistência é patch, eliminação é minor, evolução é major", () => {
+    const { s, t1 } = setup(), v = () => [t1.level, t1.minor, t1.patch];
+    gain(s, t1, 1, "patch"); gain(s, t1, 1, "patch");
+    expect(v()).toEqual([1, 0, 2]);
+    gain(s, t1, 2, "minor");
+    expect(v()).toEqual([1, 1, 0]);
+    gain(s, t1, 1, "patch");
+    expect(v()).toEqual([2, 0, 0]);
+    gain(s, t1, 99, "minor"); gain(s, t1, 2, "minor"); gain(s, t1, 1, "patch");
+    expect(v()).toEqual([4, 1, 1]);
+  });
   test("v3 muda o ataque e v4 muda o super", () => {
     const { s, t1 } = setup("ffa", "rust");
-    gain(s, t1, 99);
+    gain(s, t1, 99, "minor");
     expect([t1.level, evs(s, "level").length]).toEqual([4, 3]);
     t1.charge = 1;
     run(s, 1, 1, { ability: true, fire: true, aim: 0 });

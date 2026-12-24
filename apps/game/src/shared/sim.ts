@@ -47,7 +47,7 @@ export type Tank = Body & {
   id: number;
   team: number;
   hp: number;
-  xp: number;
+  xp: number; minor: number; patch: number;
   respawnT: number;
   /** Segundos desde a última ação de combate e tempo em que fica exposto. */
   calmT: number; revealT: number;
@@ -211,7 +211,7 @@ export function addTank(s: State, o: { id: number; cls: ClassId; team?: number }
   const t: Tank = {
     id: o.id, cls: o.cls, team: s.mode === "teams" ? (o.team ?? 0) : -1,
     alive: false, x: 0, z: 0, vx: 0, vz: 0, body: 0, turret: 0,
-    level: 1, xp: 0, ammo: 0, fireCd: 0, burst: 0, burstT: 0, dashT: 0, dashCd: 0, dashX: 0, dashZ: 0,
+    level: 1, xp: 0, minor: 0, patch: 0, ammo: 0, fireCd: 0, burst: 0, burstT: 0, dashT: 0, dashCd: 0, dashX: 0, dashZ: 0,
     charge: 0, ownT: 0, hideT: 0, leapT: 0, cold: false, overT: 0, protT: 0, shield: 0, shieldT: 0,
     hp: 0, respawnT: 0, calmT: 0, revealT: 0, poison: null, score: 0, kills: 0, deaths: 0, assists: 0,
     dealt: 0, streak: 0, bestStreak: 0, shots: 0, hits: 0, hurtBy: [],
@@ -494,22 +494,24 @@ export function damage(s: State, t: Tank, amount: number, by: number, o: Hit = {
   const since = s.tick - RULES.assistWindow / DT;
   const as = t.hurtBy.filter((h) => h.id !== by && h.tick >= since && s.tanks.some((x) => x.id === h.id)).map((h) => h.id);
   s.events.push({ k: "kill", id: t.id, by, as, x: t.x, z: t.z });
-  for (const x of s.tanks) if (as.includes(x.id)) { x.assists++; gain(s, x, RULES.xpAssist); }
+  for (const x of s.tanks) if (as.includes(x.id)) { x.assists++; gain(s, x, RULES.xpAssist, "patch"); }
   if (!attacker) return;
   attacker.kills++;
   attacker.streak++;
   attacker.bestStreak = Math.max(attacker.bestStreak, attacker.streak);
   attacker.score++;
   if (attacker.team >= 0) s.teamScore[attacker.team]++;
-  gain(s, attacker, RULES.xpKill + Math.max(0, t.level - attacker.level));
+  gain(s, attacker, RULES.xpKill + Math.max(0, t.level - attacker.level), "minor");
 }
 
-/** Soma XP e sobe de versão quando for o caso. */
-export function gain(s: State, t: Tank, xp: number): void {
+/** Soma XP e sobe a versão. Como no semver, subir um número zera os da direita. */
+export function gain(s: State, t: Tank, xp: number, bump: "minor" | "patch"): void {
   t.xp += xp;
+  if (bump === "minor") { t.minor++; t.patch = 0; } else t.patch++;
   while (t.level < MAX_LEVEL && t.xp >= LEVEL_XP[t.level - 1]) {
     const before = maxHp(t);
     t.level++;
+    t.minor = t.patch = 0;
     if (t.alive) t.hp = Math.min(maxHp(t), t.hp + maxHp(t) - before + RULES.levelHeal);
     s.events.push({ k: "level", id: t.id, level: t.level });
   }

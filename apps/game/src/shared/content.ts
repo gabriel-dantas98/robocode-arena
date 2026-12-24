@@ -112,7 +112,8 @@ export const isClass = (v: unknown): v is ClassId => typeof v === "string" && Ob
 /** XP para chegar às versões 2, 3 e 4. */
 export const LEVEL_XP = [5, 13, 24] as const;
 export const MAX_LEVEL = LEVEL_XP.length + 1;
-export const versionName = (level: number) => (level >= MAX_LEVEL ? "v4 LTS" : `v${level}`);
+/** Semver: evolução é major, eliminação é minor e assistência é patch. */
+export const versionName = (level: number, minor = 0, patch = 0) => `v${level}.${minor}.${patch}${level >= MAX_LEVEL ? " LTS" : ""}`;
 export const perkOf = (cls: ClassId, level: number) =>
   level === 2 ? "Quarta carga de munição." : level === 3 ? CLASSES[cls].v3 : level === 4 ? CLASSES[cls].v4 : "";
 export const maxHp = (t: { cls: ClassId; level: number }) => Math.round(CLASSES[t.cls].hp * (1 + 0.1 * (t.level - 1)));

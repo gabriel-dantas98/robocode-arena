@@ -39,7 +39,7 @@ Cada tanque homenageia uma tecnologia. Causar dano carrega o Super.
 | Lambda | Assassino | **Scale to Zero:** some, e o próximo ataque causa o dobro |
 | Prometheus | Atirador | **Alertmanager:** revela os inimigos e dispara alertas teleguiados |
 
-- **Evolução:** eliminações e assistências sobem seu tanque de v1 até v4 LTS. Cada versão dá mais vida e dano, muda o visual e libera uma melhoria: mais munição (v2), ataque melhor (v3) e Super melhor (v4 LTS). Derrubar alguém mais evoluído vale mais.
+- **Evolução:** eliminações e assistências sobem a versão do seu tanque, em semver: assistência é patch, eliminação é minor e evolução é major (de v1.0.0 a v4.0.0 LTS). Cada major dá mais vida e dano, muda o visual e libera uma melhoria: mais munição (v2), ataque melhor (v3) e Super melhor (v4 LTS). Derrubar alguém mais evoluído vale mais.
 - **Munição:** as cargas voltam sozinhas.
 - **Nuvens:** escondem quem está dentro, até atirar, levar dano ou um inimigo chegar perto.
 - **Recuperação:** a vida volta depois de 4 s fora de combate.

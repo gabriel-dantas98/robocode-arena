@@ -78,7 +78,7 @@ small, .note { color: var(--soft); font-size: 15px; }
 .classes b { line-height: 1.25; font-size: 17px; }
 .classes span { font-size: 13px; color: var(--soft); line-height: 1.2; }
 .classes small { font-size: 12px; color: var(--soft); }
-.kit { display: grid; grid-template-columns: 68px 1fr; gap: 5px 12px; margin: 12px 0 0; font-size: 15px; line-height: 1.3; }
+.kit { display: grid; grid-template-columns: 82px 1fr; gap: 5px 12px; margin: 12px 0 0; font-size: 15px; line-height: 1.3; }
 .kit dt { color: var(--soft); }
 .kit dd { margin: 0; }
 .kit .sup, .kit b { color: var(--c); font-weight: 600; }
@@ -171,7 +171,7 @@ table { border-collapse: collapse; width: 100%; }
 @keyframes feed { from { transform: translateX(30px); opacity: 0; } }
 .vitals { position: absolute; left: 28px; bottom: 26px; width: min(330px, 40vw); }
 .who { display: flex; align-items: center; gap: 9px; font-weight: 600; }
-.version { padding: 1px 8px; font-size: 15px; font-weight: 800; color: #0b1218; background: #dfeaf1; text-shadow: none; white-space: nowrap; }
+.version { padding: 1px 8px; font-size: 15px; font-weight: 800; color: #0b1218; background: #dfeaf1; text-shadow: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .version.max { background: var(--accent); }
 .xp { flex: 1; height: 7px; background: #0a1016cc; }
 .xp i { display: block; height: 100%; background: var(--accent); transition: width .3s; }

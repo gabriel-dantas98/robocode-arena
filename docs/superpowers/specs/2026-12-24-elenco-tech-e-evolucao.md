@@ -24,7 +24,8 @@ conforme elimina; dinâmica parecida com a de Brawl Stars. As decisões de desig
 
 ## Evolução na partida
 Eliminação vale 2 de XP (mais 1 por versão que o alvo tiver acima da sua) e assistência vale 1. Não se perde ao cair.
-Cada versão dá +10% de vida e +7% de dano, e muda o modelo.
+A versão segue o semver: assistência sobe o patch, eliminação sobe o minor e evoluir sobe o major, zerando os números à direita.
+Só o major muda a força. Cada major dá +10% de vida e +7% de dano, e muda o modelo.
 - **v2** (5 XP): quarta carga de munição.
 - **v3** (13 XP): ataque evoluído, específico do tanque.
 - **v4 LTS** (24 XP): super evoluído, específico do tanque.
