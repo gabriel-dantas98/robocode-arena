@@ -154,13 +154,16 @@ export const RULES = {
   overtime: 60,
 } as const;
 
-export type ModeId = "ffa" | "teams" | "fps";
+export type ModeId = "ffa" | "teams" | "fps" | "gungame";
 export const MODES: Record<ModeId, { id: ModeId; name: string; text: string; goal: number; duration: number }> = {
   ffa: { id: "ffa", name: "Todos contra todos", text: "Primeiro a 20 eliminações.", goal: 20, duration: 300 },
   teams: { id: "teams", name: "Times", text: "Primeiro time a 60 eliminações.", goal: 60, duration: 300 },
   fps: { id: "fps", name: "FPS", text: "Primeira pessoa, todos contra todos. Primeiro a 20 eliminações.", goal: 20, duration: 300 },
+  gungame: { id: "gungame", name: "Gun Game", text: "FPS em que a arma muda a cada 3 eliminações. Vence quem passar pelas cinco.", goal: 15, duration: 420 },
 };
-export const isMode = (v: unknown): v is ModeId => v === "ffa" || v === "teams" || v === "fps";
+export const isMode = (v: unknown): v is ModeId => typeof v === "string" && Object.hasOwn(MODES, v);
+/** Modos em primeira pessoa. */
+export const isFps = (m: ModeId | undefined) => m === "fps" || m === "gungame";
 export const TEAMS = [
   { name: "Main", color: "#2fe0c8" },
   { name: "Fork", color: "#ff7a45" },

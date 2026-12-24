@@ -48,7 +48,7 @@ export class FpsMatch {
   /** Eventos e placar já entregues, por jogador. */
   private out = new Map<number, { events: [number, FpsEvent][]; scores: string }>();
 
-  constructor(ids: number[], private readonly o: { seed: number; duration?: number; level: BotLevel }) {
+  constructor(ids: number[], private readonly o: { seed: number; duration?: number; level: BotLevel; mode: "fps" | "gungame" }) {
     this.state = createFps(o);
     for (const id of ids) addPlayer(this.state, id);
     this.state.events = [];
@@ -104,6 +104,6 @@ export class FpsMatch {
       ...info.get(p.id)!, id: p.id, team: -1, score: p.score, kills: p.kills, deaths: p.deaths, assists: p.assists, dealt: Math.round(p.dealt),
       streak: p.bestStreak, level: p.level, minor: p.minor, patch: p.patch, accuracy: p.shots ? p.hits / p.shots : 0,
     })).sort((a, b) => +(b.id === s.winner) - +(a.id === s.winner) || b.score - a.score || b.dealt - a.dealt);
-    return { t: "end", mode: "fps", winner: s.winner, teamScore: [0, 0], rows, highlight: highlight(rows) };
+    return { t: "end", mode: this.o.mode, winner: s.winner, teamScore: [0, 0], rows, highlight: highlight(rows) };
   }
 }

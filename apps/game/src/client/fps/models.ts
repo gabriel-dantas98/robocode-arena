@@ -2,7 +2,7 @@
 import { Color, CylinderGeometry, Float32BufferAttribute, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, Quaternion, Vector3, type Material } from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { COLORS } from "../../shared/content";
-import { WEAPONS, type WeaponId } from "../../shared/fps/content";
+import { WEAPON_IDS, WEAPONS, type WeaponId } from "../../shared/fps/content";
 import { darkMat, Parts, whiteMat, type Slot, type TankModel } from "../render/models";
 
 type P3 = [number, number, number];
@@ -45,7 +45,7 @@ const claw = (p: Parts, slot: Slot, x: number, y: number, z: number, k: number, 
 };
 
 /** Peças de uma arma: cano em x, punho na origem. `spin` e `slide` são as partes móveis. */
-type Build = { body(p: Parts): void; spin?: { at: P3; axis: "x" | "z"; make(p: Parts): void }; slide?: (p: Parts) => void; paint: string; shade: string };
+type Build = { body(p: Parts): void; spin?: { at: P3; axis: "x" | "z"; make(p: Parts): void }; slide?: (p: Parts) => void; paint: string; shade: string; white?: string };
 const grip = (p: Parts, slot: Slot = "dark") => p.prism(slot, [[-0.13, -0.27], [0, -0.27], [0.06, 0.01], [-0.08, 0.01]], 0.1, 0, 0.02).prism(slot, [[0.05, -0.1], [0.19, -0.1], [0.19, -0.07], [0.05, -0.07]], 0.04, 0, 0.006);
 const GUNS: Record<WeaponId, Build> = {
   // Submetralhadora de canos giratórios, com a cara do gopher voltada para quem segura.
@@ -118,16 +118,57 @@ const GUNS: Record<WeaponId, Build> = {
     },
     slide(p) { p.box("shade", 0.16, 0.035, 0.05, -0.04, 0.155, 0); rod(p, "shade", 0.013, 0.013, [-0.04, 0.12, 0.07], [-0.07, 0.08, 0.15], 6); p.ball("accent", 0.028, -0.07, 0.075, 0.16); },
   },
+  // Lança-contêiner: a baleia do logo, com a carga nas costas e o próximo contêiner na boca.
+  docker: {
+    paint: "#1d6fe0", shade: "#123f8c", white: "#bccbe0",
+    body(p) {
+      grip(p);
+      p.prism("paint", [[-0.34, 0.04], [-0.2, -0.07], [0.3, -0.09], [0.56, -0.05], [0.6, 0.05], [0.56, 0.16], [-0.2, 0.16], [-0.34, 0.12]], 0.27, 0, 0.05);
+      p.prism("white", [[-0.16, -0.09], [0.3, -0.115], [0.52, -0.08], [0.52, -0.03], [-0.16, -0.03]], 0.2, 0, 0.025);
+      // Cauda erguida, em duas pontas.
+      p.prism("paint", [[-0.3, 0.02], [-0.3, 0.14], [-0.46, 0.2], [-0.5, 0.13]], 0.12, 0, 0.025);
+      for (const s of [-1, 1]) { rod(p, "paint", 0.045, 0.02, [-0.46, 0.17, s * 0.02], [-0.56, 0.24, s * 0.15], 6); p.ball("white", 0.034, 0.42, 0.08, s * 0.142).ball("dark", 0.019, 0.438, 0.082, s * 0.166); }
+      // Boca do canhão.
+      p.tube("shade", 0.13, 0.1, 0.62, 0.035, 0, 12).tube("dark", 0.1, 0.02, 0.672, 0.035, 0, 12).box("accent", 0.05, 0.1, 0.1, 0.665, 0.035, 0);
+      p.ring("glow", 0.118, 0.012, 0.675, 0.035, 0, 14, true);
+      // Contêineres empilhados, com as nervuras.
+      const crate = (slot: Slot, x: number, y: number, z: number) => { p.box(slot, 0.125, 0.075, 0.105, x, y, z); for (let i = -1; i <= 1; i++) p.box("dark", 0.012, 0.055, 0.109, x + i * 0.036, y, z); };
+      for (let i = 0; i < 4; i++) for (const s of [-1, 1]) crate(i % 2 === +(s > 0) ? "accent" : "white", -0.16 + i * 0.133, 0.2, s * 0.056);
+      for (let i = 0; i < 2; i++) for (const s of [-1, 1]) crate(i === +(s > 0) ? "white" : "accent", -0.093 + i * 0.133, 0.279, s * 0.056);
+      p.box("glow", 0.02, 0.03, 0.014, 0.44, 0.19, 0);
+    },
+    slide(p) { p.prism("shade", [[0.24, -0.16], [0.46, -0.16], [0.48, -0.1], [0.22, -0.1]], 0.2, 0, 0.02); for (let i = 0; i < 3; i++) p.box("accent", 0.02, 0.05, 0.21, 0.29 + i * 0.06, -0.135, 0); },
+  },
+  // Rifle de sinais: o telescópio do logo, com um cano para cada sinal.
+  otel: {
+    paint: "#425cc7", shade: "#c9d3f2",
+    body(p) {
+      grip(p);
+      p.prism("paint", [[-0.24, -0.02], [0.24, -0.05], [0.34, 0.0], [0.34, 0.1], [0.2, 0.14], [-0.2, 0.14], [-0.28, 0.08]], 0.17, 0, 0.03).prism("dark", [[-0.54, -0.14], [-0.47, -0.15], [-0.22, -0.01], [-0.24, 0.09], [-0.54, 0.05]], 0.08, 0, 0.02).box("accent", 0.03, 0.2, 0.1, -0.55, -0.045, 0);
+      for (const z of [-0.088, 0.088]) p.box("accent", 0.3, 0.025, 0.012, 0.02, 0.085, z).box("shade", 0.16, 0.02, 0.012, 0.06, 0.045, z);
+      // Tubo em três estágios, cada vez mais largo.
+      p.tube("accent", 0.075, 0.3, 0.42, 0.04, 0, 12).tube("paint", 0.09, 0.26, 0.62, 0.04, 0, 12).tube("accent", 0.108, 0.2, 0.82, 0.04, 0, 12);
+      for (const [x, r] of [[0.5, 0.098], [0.73, 0.116], [0.915, 0.12]]) p.tube("shade", r, 0.025, x, 0.04, 0, 12);
+      p.tube("dark", 0.095, 0.012, 0.93, 0.04, 0, 12);
+      // Luneta com a lente voltada para quem mira.
+      p.tube("paint", 0.045, 0.3, 0.08, 0.225, 0, 10).tube("accent", 0.056, 0.08, 0.24, 0.225, 0, 10).tube("accent", 0.054, 0.05, -0.08, 0.225, 0, 10).tube("dark", 0.042, 0.012, -0.108, 0.225, 0, 10).tube("glow", 0.01, 0.014, -0.112, 0.225, 0, 6);
+      for (const x of [0.0, 0.16]) p.box("dark", 0.03, 0.06, 0.04, x, 0.165, 0);
+      for (const s of [-1, 1]) rod(p, "shade", 0.014, 0.01, [0.58, -0.04, s * 0.04], [0.42, -0.14, s * 0.09], 6);
+    },
+    spin: { at: [0.945, 0.04, 0], axis: "x", make(p) {
+      for (let i = 0; i < 3; i++) { const a = (i / 3) * Math.PI * 2 + Math.PI / 2; p.tube("shade", 0.034, 0.05, 0, Math.cos(a) * 0.048, Math.sin(a) * 0.048, 8).tube("glow", 0.02, 0.056, 0, Math.cos(a) * 0.048, Math.sin(a) * 0.048, 7); }
+    } },
+  },
 };
 /** Onde a mão de apoio segura cada arma. */
-export const SUPPORT: Record<WeaponId, P3> = { go: [0.3, -0.09, -0.04], rust: [0.43, -0.12, -0.03], lambda: [0.44, -0.1, -0.02] };
+export const SUPPORT: Record<WeaponId, P3> = { go: [0.3, -0.09, -0.04], rust: [0.43, -0.12, -0.03], lambda: [0.44, -0.1, -0.02], docker: [0.36, -0.14, -0.05], otel: [0.42, -0.1, -0.03] };
 export type Gun = { root: Group; glow: MeshBasicMaterial; /** Move as peças: força do coice, de 0 a 1, e o tempo. */ move(kick: number, dt: number): void; dispose(): void };
 /** As armas são iguais para todos: a geometria é feita uma vez. */
 const cast = new Map<WeaponId, { body: Group; spin?: Group; slide?: Group }>(), steel = solid();
 function partsOf(id: WeaponId) {
   let c = cast.get(id);
   if (!c) {
-    const b = GUNS[id], paints = { paint: b.paint, shade: b.shade, accent: WEAPONS[id].accent, dark: "#252d37", white: "#f4f8fa" }, none = new MeshBasicMaterial();
+    const b = GUNS[id], paints = { paint: b.paint, shade: b.shade, accent: WEAPONS[id].accent, dark: "#252d37", white: b.white ?? "#f4f8fa" }, none = new MeshBasicMaterial();
     const make = (f: (p: Parts) => void) => { const g = bake(f, paints, steel, none); g.children.forEach((m) => { m.userData.shared = true; }); return g; };
     cast.set(id, c = { body: make(b.body), spin: b.spin && make(b.spin.make), slide: b.slide && make(b.slide) });
   }
@@ -143,7 +184,7 @@ export function buildGun(id: WeaponId): Gun {
   return {
     root, glow,
     move(kick, dt) {
-      speed = Math.max(speed * Math.exp(-dt * 3.5), kick > 0.2 ? (id === "go" ? 26 : 9) * Math.min(1, kick * 2) : 0);
+      speed = Math.max(speed * Math.exp(-dt * 3.5), kick > 0.2 ? (id === "go" ? 26 : id === "docker" ? 5 : 9) * Math.min(1, kick * 2) : 0);
       if (spin) spin.rotation[b.spin!.axis] += speed * dt;
       if (slide) slide.position.x = -Math.min(1, kick) * 0.13;
     },
@@ -256,7 +297,7 @@ export function buildRobot(color: string, level = 1): Robot {
   const arms = make((p) => arm(p, 1, [0.12, -0.24, 0.38], [0.4, -0.16, 0.18]));
   arms.position.y = 1.1;
   const at: P3 = [0.45, -0.02, 0.18];
-  const guns = Object.fromEntries((["go", "rust", "lambda"] as const).map((id) => {
+  const guns = Object.fromEntries(WEAPON_IDS.map((id) => {
     const g = buildGun(id), k = SUPPORT[id], hold = make((p) => arm(p, -1, [0.24, -0.27, -0.3], [at[0] + k[0] * 0.7, at[1] + k[1], at[2] + k[2]]));
     g.root.position.set(...at);
     const set = new Group();

@@ -1,5 +1,5 @@
 /** Telas de menu. Cada função devolve um elemento; quem monta é o App. */
-import { BOT_LEVELS, CLASSES, CLASS_IDS, COLORS, MAPS, MAP_IDS, MAX_TANKS, MODES, TEAMS, perkOf, versionName, type BotLevel, type MapChoice, type ModeId } from "../../shared/content";
+import { BOT_LEVELS, CLASSES, CLASS_IDS, COLORS, MAPS, MAP_IDS, MAX_TANKS, MODES, TEAMS, isFps, perkOf, versionName, type BotLevel, type MapChoice, type ModeId } from "../../shared/content";
 import type { EndMsg, Profile, PublicMember, RoomConfig, RoomMsg } from "../../shared/protocol";
 import type { Options } from "../store";
 import { CLUSTER, FPS } from "../../shared/fps/content";
@@ -21,17 +21,18 @@ const logo = () => el("h1", { cls: "logo" }, el("span", {}, "Infra"), el("b", {}
 
 export const title = (go: Fn) => el("section", { cls: "screen title", onclick: go }, logo(), el("p", { cls: "press" }, "Pressione qualquer tecla"));
 
-export type Mode = "robots" | "tanks";
-export function menu(a: { quick: Fn; fps: Fn; create: Fn; join: Fn; train: Fn; garage: Fn; options: Fn; look: (m: Mode) => void }, me: Profile) {
-  const mode = (name: string, text: string, tag: string, look: Mode, f: Fn, o = {}) =>
+export type Mode = "robots" | "guns" | "tanks";
+export function menu(a: { quick: Fn; fps: Fn; guns: Fn; create: Fn; join: Fn; train: Fn; garage: Fn; options: Fn; look: (m: Mode) => void }, me: Profile) {
+  const mode = (name: string, text: string, tag: string | null, look: Mode, f: Fn, o = {}) =>
     el("button", { type: "button", cls: `mode ${look}`, onclick: f, onfocus: () => a.look(look), onpointerenter: () => a.look(look), k: name, ...o },
-      el("b", {}, name), el("span", {}, text), el("em", {}, tag));
+      el("b", {}, name), el("span", {}, text), tag && el("em", {}, tag));
   const item = (label: string, text: string, f: Fn) => el("button", { type: "button", cls: "item", onclick: f, k: label }, el("b", {}, label), el("span", {}, text));
   return el("section", { cls: "screen menu" }, logo(),
     el("nav", { "aria-label": "Menu" },
       el("div", { cls: "modes" },
         mode("FPS", "Primeira pessoa num cluster Kubernetes", "até 10 pessoas", "robots", a.fps, { autofocus: true }),
-        mode("Tanques", "Nove tecnologias, quatro mapas", "até 12 pessoas", "tanks", a.quick)),
+        mode("Gun Game", "A arma muda a cada 3 eliminações", null, "guns", a.guns),
+        mode("Tanques", "Nove tecnologias, quatro mapas", null, "tanks", a.quick)),
       el("div", { cls: "items" },
         item("Criar sala", "Convide o time por link", a.create),
         item("Entrar com código", "Alguém já criou a sala", a.join),
@@ -83,7 +84,7 @@ export function join(o: { go: (code: string) => void; back: Fn }) {
 }
 
 export function train(level: BotLevel, mode: ModeId, o: { mode: (m: ModeId) => void; set: (l: BotLevel) => void; go: Fn; back: Fn }) {
-  const fps = mode === "fps", text = fps ? {
+  const fps = isFps(mode), guns = mode === "gungame", text = fps ? {
     intern: "Demoram a reagir e erram bastante. Bom para aprender o mapa.",
     mid: "Buscam armas, gingam e atiram em rajadas.",
     senior: "Reagem rápido, miram melhor e usam o dash para escapar.",
@@ -93,17 +94,17 @@ export function train(level: BotLevel, mode: ModeId, o: { mode: (m: ModeId) => v
     senior: "Desviam de tiros, recuam para se curar e usam habilidades.",
   }[level];
   return el("section", { cls: "screen side" }, el("h2", {}, "Treino"),
-    field("Modo", choice("Modo", mode, [{ v: "ffa" as ModeId, label: "Tanques" }, { v: "fps" as ModeId, label: "FPS" }], o.mode)),
+    field("Modo", choice("Modo", mode, [{ v: "ffa" as ModeId, label: "Tanques" }, { v: "fps" as ModeId, label: "FPS" }, { v: "gungame" as ModeId, label: "Gun Game" }], o.mode)),
     field("Nível dos bots", choice("Nível", level, (Object.keys(BOT_LEVELS) as BotLevel[]).map((v) => ({ v, label: BOT_LEVELS[v].name })), o.set), text),
-    controlsHelp(fps),
-    el("ul", { cls: "tips" }, (fps ? ["Rust e Lambda ficam no mapa; a Lambda está no topo, no centro.", "A Lambda carrega antes de atirar. Depois do primeiro tiro, fica quente e sai mais rápido.", "As bases verdes lançam você para o andar de cima.", "Tiro na cabeça dói mais."] : ["Causar dano carrega o Super.", "Eliminações evoluem seu tanque até a v4 LTS.", "Nuvens escondem você, até atirar ou alguém chegar perto.", "Fique 4 s fora de combate para recuperar vida."]).map((t) => el("li", {}, t))),
+    controlsHelp(fps, guns),
+    el("ul", { cls: "tips" }, (guns ? ["Três eliminações liberam a próxima arma: Go, Rust, Docker, OpenTelemetry e Lambda.", "A munição não acaba.", "O contêiner do Docker explode: atire no chão, perto do alvo.", "Todos recebem um aviso quando alguém chega à última arma."] : fps ? ["Rust e Lambda ficam no mapa; a Lambda está no topo, no centro.", "A Lambda carrega antes de atirar. Depois do primeiro tiro, fica quente e sai mais rápido.", "As bases verdes lançam você para o andar de cima.", "Tiro na cabeça dói mais."] : ["Causar dano carrega o Super.", "Eliminações evoluem seu tanque até a v4 LTS.", "Nuvens escondem você, até atirar ou alguém chegar perto.", "Fique 4 s fora de combate para recuperar vida."]).map((t) => el("li", {}, t))),
     el("div", { cls: "row" }, btn("Começar", o.go, { cls: "btn main", autofocus: true }), back(o.back)));
 }
-const controlsHelp = (fps: boolean) => {
+const controlsHelp = (fps: boolean, guns = false) => {
   const r = (a: string, k: string, p: string) => el("tr", {}, el("th", { scope: "row" }, a), el("td", {}, k), el("td", {}, p));
   return el("table", { cls: "keys" }, el("thead", {}, el("tr", {}, el("td"), el("th", { scope: "col" }, "Teclado e mouse"), el("th", { scope: "col" }, "Controle"))),
     fps ? el("tbody", {}, r("Mover", "WASD", "Analógico esquerdo"), r("Mirar", "Mouse", "Analógico direito"), r("Atirar", "Botão esquerdo", "RT"), r("Aproximar", "Botão direito", "LT"),
-      r("Pular", "Espaço", "A"), r("Dash", "Shift", "B"), r("Trocar arma", "1, 2, 3 ou roda", "Y"), r("Placar", "Tab", "Select"))
+      r("Pular", "Espaço", "A"), r("Dash", "Shift", "B"), !guns && r("Trocar arma", "1, 2, 3 ou roda", "Y"), r("Placar", "Tab", "Select"))
       : el("tbody", {}, r("Mover", "WASD", "Analógico esquerdo"), r("Mirar", "Mouse", "Analógico direito"), r("Atirar", "Botão esquerdo", "RT"),
       r("Dash", "Espaço", "A"), r("Super", "Botão direito ou E", "LB"), r("Placar", "Tab", "Select")));
 };
@@ -139,7 +140,7 @@ export type RoomActions = {
 };
 export function room(r: RoomMsg, me: number, a: RoomActions) {
   const boss = r.owner === me, humans = r.members.filter((m) => !m.bot), mine = humans.find((m) => m.id === me);
-  const link = `${location.origin}/g/${r.code}`, fps = r.mode === "fps", seats = fps ? FPS.players : MAX_TANKS;
+  const link = `${location.origin}/g/${r.code}`, fps = isFps(r.mode), seats = fps ? FPS.players : MAX_TANKS;
   const person = (m: PublicMember) => el("li", { cls: m.on ? "" : "off" },
     el("i", { style: `background:${m.color}` }), el("b", {}, m.name), !fps && el("span", {}, CLASSES[m.cls].name),
     el("em", {}, !m.on ? "Reconectando" : m.id === r.owner ? "Dono" : m.ready ? "Pronto" : "Aguardando"));

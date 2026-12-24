@@ -144,7 +144,7 @@ export class FpsBot {
       wantPitch = Math.atan2(foe.y + 1.05 - (me.y + FPS.eye), d) + this.err.p;
       if (s.tick > this.sideAt) { this.side = this.rand() < 0.5 ? -1 : 1; this.sideAt = s.tick + 25 + this.rand() * 50; }
       // Contorna o alvo sem abandonar o caminho.
-      const ax = dx / (d || 1), az = dz / (d || 1), keep = WEAPON_IDS[me.weapon] === "rust" ? 4 : 11, push = d > keep + 3 ? 0.5 : d < keep - 3 ? -0.8 : 0;
+      const ax = dx / (d || 1), az = dz / (d || 1), keep = WEAPON_IDS[me.weapon] === "rust" ? 4 : WEAPON_IDS[me.weapon] === "docker" ? 8 : 11, push = d > keep + 3 ? 0.5 : d < keep - 3 ? -0.8 : 0;
       // Indo buscar um item, segue o caminho e só ginga.
       const errand = !!this.goal && "kind" in this.goal && !!next, go = errand ? 1 : 0.7, dodge = L.strafe * (errand ? 0.35 : 1);
       dirX = dirX * go + (-az * this.side + ax * (errand ? 0 : push)) * dodge;

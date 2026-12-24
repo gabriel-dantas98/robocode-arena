@@ -75,7 +75,10 @@ test("código inexistente explica o problema; menus funcionam só com o teclado"
   await page.keyboard.press("Escape");
   await expect(page.getByRole("button", { name: /^FPS/ })).toBeFocused();
   await page.keyboard.press("ArrowDown");
+  await expect(page.getByRole("button", { name: /^Gun Game/ })).toBeFocused();
+  await page.keyboard.press("ArrowRight");
   await expect(page.getByRole("button", { name: /^Tanques/ })).toBeFocused();
+  await page.keyboard.press("ArrowLeft");
   await page.keyboard.press("ArrowDown");
   await expect(page.getByRole("button", { name: "Criar sala" })).toBeFocused();
 });

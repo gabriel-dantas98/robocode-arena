@@ -1,7 +1,7 @@
 /** Regras, armas e mapa do modo em primeira pessoa. Só dados. */
 import type { BotLevel } from "../content";
 
-export type WeaponId = "go" | "rust" | "lambda";
+export type WeaponId = "go" | "rust" | "lambda" | "docker" | "otel";
 export type Weapon = {
   id: WeaponId; name: string; kind: string; accent: string;
   damage: number; pellets: number; /** Abertura do tiro, em radianos. */ spread: number;
@@ -11,13 +11,21 @@ export type Weapon = {
   /** Segundos segurando o gatilho até disparar: partida a frio e a quente. */ cold: number; warm: number;
   /** Quanto a arma sobe a cada tiro, só visual. */ kick: number;
   /** Campo de visão com a mira aproximada. */ zoom: number;
+  /** Explosão no impacto: raio em metros e dano no centro para quem não levou o tiro direto. */ blast?: { radius: number; damage: number };
+  /** Cor de cada traçado, quando não é a da arma. */ trails?: string[];
 };
-export const WEAPON_IDS: WeaponId[] = ["go", "rust", "lambda"];
+/** As três primeiras ficam no mapa do FPS; as outras só existem no Gun Game. */
+export const WEAPON_IDS: WeaponId[] = ["go", "rust", "lambda", "docker", "otel"];
 export const WEAPONS: Record<WeaponId, Weapon> = {
   go: { id: "go", name: "Go", kind: "Metralhadora", accent: "#5fd4ee", damage: 12, pellets: 1, spread: 0.016, range: 70, falloff: 0.6, head: 1.5, interval: 0.1, ammo: 0, cold: 0, warm: 0, kick: 0.35, zoom: 50 },
   rust: { id: "rust", name: "Rust", kind: "Escopeta", accent: "#e8713a", damage: 10, pellets: 9, spread: 0.075, range: 24, falloff: 0.15, head: 1.2, interval: 0.8, ammo: 10, cold: 0, warm: 0, kick: 1.4, zoom: 56 },
   lambda: { id: "lambda", name: "Lambda", kind: "Sniper", accent: "#ff9d2e", damage: 75, pellets: 1, spread: 0, range: 120, falloff: 1, head: 2, interval: 0.7, ammo: 6, cold: 0.7, warm: 0.2, kick: 1.6, zoom: 22 },
+  docker: { id: "docker", name: "Docker", kind: "Lança-contêiner", accent: "#4ea1ff", damage: 80, pellets: 1, spread: 0, range: 60, falloff: 1, head: 1, interval: 0.95, ammo: 0, cold: 0, warm: 0, kick: 1.5, zoom: 54, blast: { radius: 3, damage: 60 } },
+  otel: { id: "otel", name: "OpenTelemetry", kind: "Rifle de sinais", accent: "#f5a800", damage: 15, pellets: 3, spread: 0.011, range: 80, falloff: 0.75, head: 1.6, interval: 0.4, ammo: 0, cold: 0, warm: 0, kick: 0.8, zoom: 36, trails: ["#f5a800", "#7f9bff", "#ffffff"] },
 };
+/** Gun Game: a ordem das armas e quantas eliminações cada uma pede. */
+export const LADDER: WeaponId[] = ["go", "rust", "docker", "otel", "lambda"], RUNG = 3;
+export const rungOf = (score: number) => Math.min(LADDER.length - 1, Math.floor(score / RUNG));
 
 export const FPS = {
   players: 10, hp: 100, hpPerLevel: 10, damagePerLevel: 0.05,

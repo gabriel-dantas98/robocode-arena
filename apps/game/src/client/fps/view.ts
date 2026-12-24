@@ -14,7 +14,7 @@ type Entry = { robot: Robot; color: string; level: number; phase: number; kick: 
 /** Tudo fica perto da câmera e pequeno, para a arma não atravessar paredes. */
 const HAND = 0.3;
 /** A arma do Go é larga na traseira; menor, não tampa a visão. */
-const GRIP: Record<WeaponId, number> = { go: 0.8, rust: 0.92, lambda: 0.95 };
+const GRIP: Record<WeaponId, number> = { go: 0.8, rust: 0.92, lambda: 0.95, docker: 0.62, otel: 0.9 };
 
 export class FpsView {
   readonly scene = new Scene();
@@ -48,7 +48,7 @@ export class FpsView {
     s.bias = -0.0006; s.normalBias = 0.04;
     this.camera.rotation.order = "YXZ";
     this.scene.add(this.sun, this.sun.target, this.world.group, this.camera);
-    this.guns = { go: buildGun("go"), rust: buildGun("rust"), lambda: buildGun("lambda") };
+    this.guns = Object.fromEntries(WEAPON_IDS.map((id) => [id, buildGun(id)])) as Record<WeaponId, Gun>;
     this.hand.scale.setScalar(HAND);
     for (const g of [...Object.values(this.guns), this.arm]) {
       g.root.rotation.y = Math.PI / 2;
@@ -151,9 +151,9 @@ export class FpsView {
       g.glow.color.set(WEAPONS[id].accent).multiplyScalar(1.6 + charge * 4 + (id === "lambda" && body.warmT > 0 ? 1.2 : 0));
       this.flash = Math.max(0, this.flash - dt / 0.05);
       this.muzzle.visible = this.flash > 0;
-      this.muzzle.position.set(0, 0.06, id === "lambda" ? -1.3 : -0.84);
+      this.muzzle.position.set(0, 0.06, { go: -0.84, rust: -0.84, lambda: -1.3, docker: -0.78, otel: -1.04 }[id]);
       this.muzzle.rotation.z = Math.random() * 3;
-      this.muzzle.scale.setScalar((0.6 + Math.random() * 0.8) * (id === "rust" ? 1.2 : 0.8));
+      this.muzzle.scale.setScalar((0.6 + Math.random() * 0.8) * (id === "rust" || id === "docker" ? 1.2 : 0.8));
       this.muzzle.material.opacity = this.flash * this.flashScale;
     }
     this.lastLook = { ...look };
@@ -175,21 +175,34 @@ export class FpsView {
     this.mesh.instanceMatrix.needsUpdate = true;
   }
 
-  /** Traça um tiro contra o que está na tela. O dano vem depois, do servidor. */
-  shot(e: Extract<FpsEvent, { k: "shot" }>, me: number, foes: NetPlayer[]) {
+  /** Traça um tiro contra o que está na tela e devolve onde houve explosão. O dano vem depois, do servidor. */
+  shot(e: Extract<FpsEvent, { k: "shot" }>, me: number, foes: NetPlayer[]): { x: number; z: number } | null {
+    let boom: { x: number; z: number } | null = null;
     const id = WEAPON_IDS[e.w], w = WEAPONS[id], own = e.id === me;
     if (own) { this.kick = Math.min(1.6, this.kick + w.kick); this.climb += w.kick * 0.012; this.flash = 1; this.trauma = Math.min(1, this.trauma + w.kick * 0.18); }
     else { const r = this.robots.get(e.id); if (r) r.kick = w.kick; }
     const c = Math.cos(e.yaw), s = Math.sin(e.yaw), side = own ? 0.17 : 0.2, ahead = own ? 0.6 : 1;
     const from = { x: e.x + c * ahead - s * side, y: e.y + (own ? 1.42 : 1.18) + Math.sin(e.pitch) * ahead, z: e.z + s * ahead + c * side };
     this.fx.flash(from.x, from.z, w.accent, (own ? 5 : 9) * w.kick * this.flashScale, 0.07, from.y);
-    for (const r of raysOf(e)) {
+    for (const [n, r] of raysOf(e).entries()) {
+      const color = w.trails?.[n] ?? w.accent;
       let dist = castWorld(CLUSTER, r, w.range), flesh = false;
       for (const f of foes) if (f.id !== e.id && f.flags & FF.alive) { const k = castBody(r, f); if (k < dist) { dist = k; flesh = true; } }
       const x = r.x + r.dx * dist, y = r.y + r.dy * dist, z = r.z + r.dz * dist;
-      this.trace(from, { x, y, z }, w.accent, id === "lambda" ? 0.09 : 0.028, id === "lambda" ? 0.4 : 0.08);
-      if (dist < w.range - 0.1 && !flesh) this.fx.burst({ x: x - r.dx * 0.06, y: y - r.dy * 0.06, z: z - r.dz * 0.06, n: id === "lambda" ? 12 : 3, color: w.accent, glow: 1.8, speed: 2.6, up: 1.6, size: 0.07, life: 0.28 });
+      this.trace(from, { x, y, z }, color, { go: 0.028, rust: 0.028, lambda: 0.09, docker: 0.16, otel: 0.04 }[id], { go: 0.08, rust: 0.08, lambda: 0.4, docker: 0.13, otel: 0.16 }[id]);
+      if (w.blast && dist < w.range - 0.1) {
+        // O contêiner se abre no impacto.
+        const at = { x: x - r.dx * 0.15, y: y - r.dy * 0.15, z: z - r.dz * 0.15 };
+        this.fx.burst({ ...at, n: 22, color: w.accent, speed: 6, up: 4.5, size: 0.2, life: 0.7 });
+        this.fx.burst({ ...at, n: 12, color: "#eaf4ff", glow: 2.2, speed: 4, up: 3, size: 0.13, life: 0.35 });
+        this.fx.ring(at.x, at.z, w.blast.radius, w.accent, 0.35, at.y);
+        this.fx.flash(at.x, at.z, w.accent, 24 * this.flashScale, 0.2, at.y + 0.3);
+        boom = at;
+        continue;
+      }
+      if (dist < w.range - 0.1 && !flesh) this.fx.burst({ x: x - r.dx * 0.06, y: y - r.dy * 0.06, z: z - r.dz * 0.06, n: id === "lambda" ? 12 : 3, color, glow: 1.8, speed: 2.6, up: 1.6, size: 0.07, life: 0.28 });
     }
+    return boom;
   }
   private trace(from: { x: number; y: number; z: number }, to: { x: number; y: number; z: number }, color: string, w: number, life: number) {
     const i = this.at = (this.at + 1) % TRACERS, t = this.tracers[i];

@@ -67,6 +67,7 @@ export class Hud {
   }
   setPeople(p: Map<number, PublicMember>, mode: ModeId) { this.people = p; this.mode = mode; this.drawBoard(); }
   setScores(s: ScoreRow[]) { this.scores = s; this.drawBoard(); }
+  scoreOf(id: number) { return this.scores.find((s) => s[0] === id)?.[1] ?? 0; }
   showBoard(on: boolean) { this.boardOn = on; this.board.hidden = !on; this.drawBoard(); }
 
   /** Relógio, placar, morte e rede: igual em todos os modos. */

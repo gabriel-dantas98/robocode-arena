@@ -1,7 +1,7 @@
 /** Uma sala: jogadores, bots, fases e a partida em andamento. Não conhece HTTP nem WebSocket. */
 import { Bot } from "../shared/bots";
 import {
-  BOT_NAMES, CLASS_IDS, COLORS, DT, MAP_IDS, MAX_TANKS, type MapId,
+  BOT_NAMES, CLASS_IDS, COLORS, DT, MAP_IDS, MAX_TANKS, isFps, type MapId,
 } from "../shared/content";
 import {
   encodeBody, encodeScores, encodeShared,
@@ -56,7 +56,7 @@ export class Room {
 
   get humans() { let n = 0; for (const m of this.members.values()) if (m.conn) n++; return n; }
   get full() { return this.members.size >= this.seats; }
-  private get seats() { return this.cfg.mode === "fps" ? FPS.players : MAX_TANKS; }
+  private get seats() { return isFps(this.cfg.mode) ? FPS.players : MAX_TANKS; }
   get dead() { return this.emptyFor > EMPTY_TTL; }
 
   // ───────────── entrada e saída ─────────────
@@ -180,7 +180,7 @@ export class Room {
       case "me": Object.assign(m, msg.me); break;
       case "team": if (!idle || this.cfg.mode !== "teams") return; m.team = msg.team; break;
       case "ready": m.ready = msg.on; break;
-      case "cfg": if (!boss || !idle || (msg.cfg.mode === "fps" && this.members.size > FPS.players)) return; Object.assign(this.cfg, msg.cfg); break;
+      case "cfg": if (!boss || !idle || (isFps(msg.cfg.mode) && this.members.size > FPS.players)) return; Object.assign(this.cfg, msg.cfg); break;
       case "start": if (boss && idle) this.start(); return;
       case "abort": if (boss && (this.phase === "match" || this.phase === "countdown")) this.toLobby(); return;
       case "ping": m.conn?.send({ t: "pong", c: msg.c }); return;
@@ -198,9 +198,10 @@ export class Room {
     this.state = null;
     this.fps = null;
     const seed = (Math.random() * 2 ** 32) >>> 0;
-    if (this.cfg.mode === "fps") {
+    const { mode } = this.cfg;
+    if (mode === "fps" || mode === "gungame") {
       while (this.members.size + this.bots.size < this.target()) this.addBot(0);
-      this.fps = new FpsMatch([...this.members.keys(), ...this.bots.keys()], { seed, duration: this.opts.matchSeconds, level: this.cfg.level });
+      this.fps = new FpsMatch([...this.members.keys(), ...this.bots.keys()], { seed, duration: this.opts.matchSeconds, level: this.cfg.level, mode });
       for (const m of this.members.values()) { m.fps = { queue: [], last: idleFps(), ack: 0 }; m.ready = false; }
     } else this.startTanks(seed);
     this.phase = "countdown";

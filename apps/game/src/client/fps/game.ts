@@ -1,6 +1,6 @@
 /** Partida em primeira pessoa no navegador: junta controles, predição, cena, HUD e som. */
 import { DT, MODES, TICK_RATE } from "../../shared/content";
-import { CLUSTER, FPS_PERKS, WEAPON_IDS, WEAPONS } from "../../shared/fps/content";
+import { CLUSTER, FPS_PERKS, LADDER, WEAPON_IDS, WEAPONS } from "../../shared/fps/content";
 import { decodePlayer, FF, quantizeFps, type FpsSnap, type NetPlayer } from "../../shared/fps/protocol";
 import { ammoOf, fpsMaxHp, sees, strike, type FpsEvent } from "../../shared/fps/sim";
 import type { PublicMember } from "../../shared/protocol";
@@ -35,6 +35,7 @@ export class FpsGame {
   private fresh = false;
   private opt!: Options;
   me = 0;
+  mode: "fps" | "gungame" = "fps";
   people = new Map<number, PublicMember>();
 
   constructor(private readonly o: { controls: Controls; net: Net; sound: Sound; hud: Hud }) {
@@ -61,7 +62,7 @@ export class FpsGame {
   }
   private pick(w: { slot?: number; by?: number }) {
     const b = this.predictor.body;
-    if (!b?.alive) return;
+    if (!b?.alive || b.lock) return;
     let n = w.slot ?? this.want;
     if (w.by) for (let k = 0; k < 3; k++) { n = (n + w.by + 3) % 3; if (ammoOf(b, n) > 0) break; }
     if (ammoOf(b, n) > 0 && n !== this.want) { this.want = n; this.o.sound.swap(); }
@@ -90,9 +91,10 @@ export class FpsGame {
   tick() {
     const c = this.o.controls, b = this.predictor.body, s = this.o.sound;
     if (!b) return;
-    if (ammoOf(b, this.want) <= 0) this.want = 0;
+    if (b.lock) this.want = b.lock - 1;
+    else if (ammoOf(b, this.want) <= 0) this.want = 0;
     const { tap, ...keys } = c.sampleFps(), fire = this.trigger.pull({ tap, held: keys.fire, charges: WEAPONS[WEAPON_IDS[this.want]].cold > 0 });
-    const i = quantizeFps({ seq: ++this.seq, ...keys, fire, yaw: c.look.yaw, pitch: c.look.pitch, weapon: this.want, view: this.interp.tick(performance.now() / 1000) });
+    const i = quantizeFps({ seq: ++this.seq, ...keys, fire, yaw: c.look.yaw, pitch: c.look.pitch, weapon: b.lock ? 0 : this.want, view: this.interp.tick(performance.now() / 1000) });
     const acts = this.predictor.push(i);
     this.o.net.inputFps(i);
     if (!acts) return;
@@ -150,10 +152,10 @@ export class FpsGame {
     if (live) sound.intensity = snap.r <= 30 || snap.o ? 2 : 1;
     this.steps(p, b?.alive && b.ground ? move : 0);
 
-    hud.match({ mode: "fps", me: this.me, time: snap.r, overtime: !!snap.o, goal: MODES.fps.goal, teamScore: [0, 0], respawn: snap.w, ping: this.o.net.ping, fps, dead: !!b && !b.alive });
+    hud.match({ mode: "fps", me: this.me, time: snap.r, overtime: !!snap.o, goal: MODES[this.mode].goal, teamScore: [0, 0], respawn: snap.w, ping: this.o.net.ping, fps, dead: !!b && !b.alive });
     if (b) { const w = WEAPONS[WEAPON_IDS[b.weapon]]; hud.life(this.me, b.level, hp, fpsMaxHp(b.level)); hud.label(w.kind, w.accent); }
     const project = (x: number, y: number, z: number) => this.view.screen(x, y, z);
-    this.hud.update({ body: b, hp, zoom: this.zoom, free: live && c.active && c.free, tags: b?.alive ? this.tags(p) : [], project, dt });
+    this.hud.update({ kills: raw ? this.o.hud.scoreOf(this.me) : 0, body: b, hp, zoom: this.zoom, free: live && c.active && c.free, tags: b?.alive ? this.tags(p) : [], project, dt });
   }
   /** Nomes só de quem está à vista: o HUD não pode denunciar ninguém atrás da parede. */
   private tags(p: { x: number; y: number; z: number }): Tag[] {
@@ -186,7 +188,7 @@ export class FpsGame {
     const { sound: s, hud } = this.o, me = this.me, v = this.view, color = (id: number) => this.people.get(id)?.color ?? "#ffffff";
     const where = (id: number) => (id === me && this.predictor.body) || this.seen.find((t) => t.id === id) || { x: 0, y: 0, z: 0 };
     switch (e.k) {
-      case "shot": s.shot(WEAPON_IDS[e.w], e.x, e.z); v.shot(e, me, this.seen); break;
+      case "shot": { s.shot(WEAPON_IDS[e.w], e.x, e.z); const at = v.shot(e, me, this.seen); if (at) s.blast(at.x, at.z, false); break; }
       case "hit":
         if (e.id === me) {
           v.hit(e, color(e.id), me);
@@ -212,6 +214,12 @@ export class FpsGame {
         break;
       }
       case "level": if (e.id === me) { s.levelUp(); hud.levelUp("Robô", e.level, FPS_PERKS[e.level]); } break;
+      case "gun": {
+        const w = WEAPONS[WEAPON_IDS[e.w]], last = w.id === LADDER.at(-1);
+        if (e.id === me) { s.levelUp(); hud.announce(last ? `Última arma: ${w.name}` : w.name, "go", 1300); }
+        else if (last) hud.announce(`${this.people.get(e.id)?.name ?? "Rival"} chegou à última arma`, "", 1600);
+        break;
+      }
       case "spawn": if (e.id === me) s.spawn(); else { const p = where(e.id); v.puff(p.x, p.y, p.z, color(e.id)); } break;
       case "overtime": hud.announce("Prorrogação", "go", 1800); s.alarm(); break;
     }

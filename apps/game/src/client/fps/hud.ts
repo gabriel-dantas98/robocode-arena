@@ -1,5 +1,5 @@
 /** Parte do HUD que só existe em primeira pessoa. */
-import { FPS, WEAPON_IDS, WEAPONS } from "../../shared/fps/content";
+import { FPS, LADDER, RUNG, WEAPON_IDS, WEAPONS } from "../../shared/fps/content";
 import { ammoOf, dashTime, fpsMaxHp, type FpsBody } from "../../shared/fps/sim";
 import { el } from "../ui/dom";
 
@@ -7,7 +7,10 @@ export type Tag = { id: number; name: string; version: string; hp: number; level
 export class FpsHud {
   private cache = new Map<string, unknown>();
   private cross = el("div", { cls: "cross" }, el("i"), el("i"), el("i"), el("i"), el("u"), el("s"), el("b"));
-  private slots = WEAPON_IDS.map((id, i) => el("div", { cls: "slot", "data-weapon": id, style: `--c:${WEAPONS[id].accent}` }, el("kbd", {}, i + 1), el("span", {}, WEAPONS[id].name), el("b")));
+  private slots = WEAPON_IDS.slice(0, 3).map((id, i) => el("div", { cls: "slot", "data-weapon": id, style: `--c:${WEAPONS[id].accent}` }, el("kbd", {}, i + 1), el("span", {}, WEAPONS[id].name), el("b")));
+  /** Gun Game: a sequência de armas, com um marcador por eliminação. */
+  private rungs = LADDER.map((id) => el("div", { cls: "rung", "data-weapon": id, style: `--c:${WEAPONS[id].accent}` }, el("span", {}, WEAPONS[id].name), el("div", { cls: "pips" }, Array.from({ length: RUNG }, () => el("i")))));
+  private ladder = el("div", { cls: "ladder", hidden: true }, this.rungs);
   private dash = el("div", { cls: "dash" }, el("i"), el("span", {}, "Dash"));
   private tags = el("div", { cls: "labels" });
   private names = new Map<number, { root: HTMLElement; bar: HTMLElement; key: string }>();
@@ -15,7 +18,7 @@ export class FpsHud {
   private scope = el("div", { cls: "scope", hidden: true });
   private low = el("div", { cls: "lowhp" });
   private numbers: { e: HTMLElement; x: number; y: number; z: number; life: number }[] = [];
-  readonly root = el("div", { cls: "fps" }, this.low, this.scope, this.tags, this.cross, el("div", { cls: "arms" }, this.dash, ...this.slots), this.hint);
+  readonly root = el("div", { cls: "fps" }, this.low, this.scope, this.tags, this.cross, el("div", { cls: "arms" }, this.dash, ...this.slots), this.ladder, this.hint);
 
   constructor(parent: HTMLElement) { parent.prepend(this.root); }
   private set(k: string, v: unknown, f: () => void) { if (this.cache.get(k) !== v) { this.cache.set(k, v); f(); } }
@@ -26,7 +29,7 @@ export class FpsHud {
     for (const n of this.numbers) n.e.remove();
     this.numbers = [];
   }
-  update(o: { body: FpsBody | null; hp: number; zoom: number; free: boolean; tags: Tag[]; project: (x: number, y: number, z: number) => { x: number; y: number; ok: boolean }; dt: number }) {
+  update(o: { kills: number; body: FpsBody | null; hp: number; zoom: number; free: boolean; tags: Tag[]; project: (x: number, y: number, z: number) => { x: number; y: number; ok: boolean }; dt: number }) {
     const b = o.body, on = !!b?.alive;
     this.set("cross", on, () => { this.cross.hidden = !on; });
     this.set("hint", o.free, () => { this.hint.hidden = !o.free; });
@@ -38,6 +41,14 @@ export class FpsHud {
       this.cross.style.setProperty("--p", String(b.charge));
       this.set("w", b.weapon, () => this.slots.forEach((s, i) => s.classList.toggle("on", i === b.weapon)));
       this.slots.forEach((s, i) => { const n = ammoOf(b, i), t = n === Infinity ? "∞" : String(n); this.set(`a${i}`, t, () => { s.lastElementChild!.textContent = t; s.classList.toggle("none", n <= 0); }); });
+      const guns = b.lock > 0;
+      this.set("guns", guns, () => { for (const s of this.slots) s.hidden = guns; this.ladder.hidden = !guns; });
+      if (guns) this.set("kills", `${o.kills}/${b.weapon}`, () => this.rungs.forEach((r, i) => {
+        const done = o.kills - i * RUNG;
+        r.classList.toggle("on", LADDER[i] === w.id);
+        r.classList.toggle("done", done >= RUNG);
+        [...r.lastElementChild!.children].forEach((p, k) => p.classList.toggle("full", k < done));
+      }));
       const ready = b.dashCd <= 0;
       this.set("dash", Math.ceil(b.dashCd * 20), () => { this.dash.classList.toggle("ready", ready); (this.dash.firstElementChild as HTMLElement).style.width = `${(1 - b.dashCd / dashTime(b.level)) * 100}%`; });
       const danger = on ? Math.max(0, 1 - o.hp / (fpsMaxHp(b.level) * 0.4)) : 0;

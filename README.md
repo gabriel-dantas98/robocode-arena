@@ -12,7 +12,7 @@ Para jogar pela internet sem máquina própria, [publique na Cloudflare](docs/DE
 
 | Endereço | O que é |
 |---|---|
-| `/` | Tanques, solo ou em times (9 tanques, 4 mapas, até 12 por sala), e FPS todos contra todos (até 10). Bots completam as vagas |
+| `/` | Tanques, solo ou em times (9 tanques, 4 mapas, até 12 por sala), FPS todos contra todos e Gun Game (até 10). Bots completam as vagas |
 | `/g/CODIGO` | Convite direto para uma sala |
 
 ## Como jogar
@@ -65,9 +65,13 @@ Primeira pessoa, todos contra todos, em um cluster Kubernetes de dois andares. V
 | Rust | Escopeta | Em quatro pontos do mapa |
 | Lambda | Sniper que carrega antes de atirar. Depois do primeiro tiro fica quente e sai mais rápido | No topo do control plane |
 
-Bases verdes lançam para o andar de cima. A versão do robô sobe com eliminações, como nos tanques. Sensibilidade e campo de visão ficam em Opções. O canto superior esquerdo mostra FPS e atraso da rede (ms), nos dois modos; dá para desligar em Opções.
+Bases verdes lançam para o andar de cima. O botão direito aproxima a mira; na Lambda, vira luneta. A versão do robô sobe com eliminações, como nos tanques. Sensibilidade e campo de visão ficam em Opções. O canto superior esquerdo mostra FPS e atraso da rede (ms), nos dois modos; dá para desligar em Opções.
 
 **Quem decide o quê:** mira, movimento, efeito do tiro e aviso de acerto aparecem no navegador, na hora. A decisão sobre acerto, dano e munição é do servidor, que volta até 400 ms no tempo para conferir o que estava na sua tela. Nos testes com rede simulada, isso cobre 220 ms de atraso com oscilação de 40 ms. O preço é ser atingido, às vezes, logo depois de se esconder. O servidor envia a posição de todos, então um cliente modificado consegue ver através das paredes.
+
+### Gun Game
+
+No mesmo mapa, todos começam com a mesma arma e ganham a próxima a cada 3 eliminações: Go, Rust, Docker (contêiner que explode), OpenTelemetry (três tiros por disparo) e Lambda. Vence quem completar as cinco, com 15 eliminações. A munição não acaba e a versão do robô não dá vantagem. A ordem e a quantidade ficam em `LADDER` e `RUNG`, em `src/shared/fps/content.ts`; se mudar, ajuste a meta de `gungame` em `src/shared/content.ts`.
 
 ## Desenvolvimento do jogo
 

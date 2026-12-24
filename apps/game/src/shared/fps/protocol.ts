@@ -25,7 +25,7 @@ export const quantizeFps = (i: FpsInput): FpsInput => decodeFpsInput(encodeFpsIn
 
 const KEYS = [
   "alive", "level", "x", "y", "z", "vx", "vy", "vz", "yaw", "pitch", "ground", "dashT", "dashCd", "dashX", "dashZ",
-  "weapon", "switchT", "cd", "charge", "warmT", "shells", "rounds", "protT", "shotN",
+  "weapon", "switchT", "cd", "charge", "warmT", "shells", "rounds", "protT", "lock", "shotN",
 ] as const satisfies readonly (keyof FpsBody)[];
 export const encodeFpsBody = (b: FpsBody) => KEYS.map((k) => Math.round(+b[k] * 1e5) / 1e5);
 export function decodeFpsBody(a: number[]): FpsBody {
@@ -38,12 +38,12 @@ export const FF = { alive: 1, ground: 2, dash: 4, prot: 8, charge: 16 } as const
 export type NetPlayer = { id: number; x: number; y: number; z: number; yaw: number; pitch: number; hp: number; flags: number; weapon: number; level: number };
 const row = (p: FpsPlayer): FpsRow => [
   p.id, Math.round(p.x * 100), Math.round(p.y * 100), Math.round(p.z * 100), Math.round(p.yaw * 1000), Math.round(p.pitch * 1000), Math.ceil(p.hp),
-  (p.alive ? FF.alive : 0) | (p.ground ? FF.ground : 0) | (p.dashT > 0 ? FF.dash : 0) | (p.protT > 0 ? FF.prot : 0) | (p.charge > 0 ? FF.charge : 0) | (p.weapon << 5) | (p.level << 7),
+  (p.alive ? FF.alive : 0) | (p.ground ? FF.ground : 0) | (p.dashT > 0 ? FF.dash : 0) | (p.protT > 0 ? FF.prot : 0) | (p.charge > 0 ? FF.charge : 0) | (p.weapon << 5) | (p.level << 8),
 ];
 export const decodePlayer = (r: FpsRow): NetPlayer => ({
-  id: r[0], x: r[1] / 100, y: r[2] / 100, z: r[3] / 100, yaw: r[4] / 1000, pitch: r[5] / 1000, hp: r[6], flags: r[7], weapon: (r[7] >> 5) & 3, level: r[7] >> 7,
+  id: r[0], x: r[1] / 100, y: r[2] / 100, z: r[3] / 100, yaw: r[4] / 1000, pitch: r[5] / 1000, hp: r[6], flags: r[7], weapon: (r[7] >> 5) & 7, level: r[7] >> 8,
 });
 export const encodeFpsShared = (s: FpsState): Omit<FpsSnap, "a" | "me" | "w" | "S" | "E"> => ({
-  t: "f", k: s.tick, r: Math.round(s.time * 10) / 10, o: s.overtime ? 1 : 0, T: s.players.map(row), P: s.pickups.map((p) => (p <= 0 ? 1 : 0)).join(""),
+  t: "f", k: s.tick, r: Math.round(s.time * 10) / 10, o: s.overtime ? 1 : 0, T: s.players.map(row), P: /* 2: não existe neste modo. */ s.pickups.map((p) => (p <= 0 ? 1 : p === Infinity ? 2 : 0)).join(""),
 });
 export const encodeFpsScores = (s: FpsState): ScoreRow[] => s.players.map((t) => [t.id, t.score, t.kills, t.deaths, t.assists, t.level, t.xp, t.minor, t.patch]);

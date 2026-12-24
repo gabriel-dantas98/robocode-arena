@@ -148,7 +148,8 @@ export class FpsWorld {
     this.time += dt;
     this.sky.position.set(eye.x, 0, eye.z);
     this.guns.forEach((p, i) => {
-      const on = pickups[i] !== "0";
+      const on = pickups[i] !== "0" && pickups[i] !== "2";
+      p.ring.visible = pickups[i] !== "2";
       p.root.visible = on;
       p.ring.scale.setScalar(on ? 1 : 0.55);
       p.root.rotation.y = this.time * 1.4 + i;

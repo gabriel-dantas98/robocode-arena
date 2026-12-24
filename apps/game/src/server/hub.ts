@@ -1,5 +1,5 @@
 /** Conexões, salas e laço de simulação. Não sabe onde roda: Bun e Cloudflare só entregam os sockets. */
-import { DT } from "../shared/content";
+import { DT, isFps } from "../shared/content";
 import { parseClient, PROTOCOL, type ClientMsg } from "../shared/protocol";
 import { Room, type Conn, type Member } from "./room";
 
@@ -65,7 +65,7 @@ export function createHub(o: HubOptions) {
       if (room.full) return conn.send({ t: "err", code: "full" });
     } else {
       if (msg.do === "quick")
-        for (const r of rooms.values()) if (r.cfg.pub && (r.cfg.mode === "fps") === (msg.mode === "fps") && !r.full && r.humans > (room?.humans ?? 0)) room = r;
+        for (const r of rooms.values()) if (r.cfg.pub && (isFps(msg.mode) || isFps(r.cfg.mode) ? r.cfg.mode === msg.mode : true) && !r.full && r.humans > (room?.humans ?? 0)) room = r;
       if (!room) {
         const solo = msg.do === "train";
         room = create({ mode: msg.mode ?? "ffa", fill: solo ? 6 : 8, level: msg.level ?? "mid", pub: msg.do === "quick", map: "random" });

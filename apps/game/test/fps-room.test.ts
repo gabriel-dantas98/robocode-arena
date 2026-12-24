@@ -3,6 +3,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createApp } from "../src/server/app";
+import { decodeFpsBody } from "../src/shared/fps/protocol";
 import { PROTOCOL } from "../src/shared/protocol";
 
 const dist = mkdtempSync(join(tmpdir(), "arena-"));
@@ -68,4 +69,20 @@ test("volta à partida pelo token, limite de 10 e troca de modo com a sala cheia
   expect(back.last("welcome").id).toBe(id);
   await until(() => back.last("f")?.me);
   for (const c of [a, back, late, ...others]) c.ws.close();
+}, 15_000);
+
+test("Gun Game: jogo rápido separado do FPS, arma imposta pelo servidor e resultado do modo", async () => {
+  const f = await join1({ do: "quick", mode: "fps" }), g = await join1({ do: "quick", mode: "gungame" }, "Bia"), h = await join1({ do: "quick", mode: "gungame" }, "Caio");
+  expect(g.last("welcome").code).not.toBe(f.last("welcome").code);
+  expect(h.last("welcome").code).toBe(g.last("welcome").code);
+  await until(() => g.last("f")?.me);
+  // Pedir outra arma não adianta.
+  for (let k = 1; k <= 20; k++) { g.send({ t: "fi", i: [[k, 0, 0, 0, 0, 2 << 3, 0]] }); await Bun.sleep(16); }
+  await until(() => g.last("f").a >= 20);
+  const body = decodeFpsBody(g.last("f").me);
+  expect([body.weapon, body.lock]).toEqual([0, 1]);
+  app.rooms.get(g.last("welcome").code)!.fps!.state.players[0].score = 14;
+  await until(() => g.last("end"));
+  expect(g.last("end")).toMatchObject({ mode: "gungame" });
+  for (const c of [f, g, h]) c.ws.close();
 }, 15_000);

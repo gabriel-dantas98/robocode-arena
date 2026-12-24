@@ -1,18 +1,19 @@
 /** Cenário da página inicial: o mapa do FPS com os robôs e os tanques posando. A câmera voa até o grupo do modo em foco. */
 import { Color, DirectionalLight, Fog, HemisphereLight, PerspectiveCamera, Scene, Vector3 } from "three";
 import { COLORS, type ClassId } from "../../shared/content";
-import { CLUSTER, WEAPONS, type WeaponId } from "../../shared/fps/content";
+import { CLUSTER, LADDER, WEAPONS, type WeaponId } from "../../shared/fps/content";
 import { buildRobot, type Robot } from "../fps/models";
 import { FpsWorld } from "../fps/world";
 import { Fx } from "./fx";
 import { buildTank, type TankModel } from "./models";
 import type { Quality } from "./engine";
 
-export type Squad = "all" | "robots" | "tanks";
+export type Squad = "all" | "robots" | "guns" | "tanks";
 /** Câmera (posição e alvo) de cada grupo; `tall` é para telas em pé. */
 const SHOTS: Record<Squad, { at: [number, number, number]; to: [number, number, number] }> = {
   all: { at: [-11.6, 2.1, 17.4], to: [-2, 1.55, 15.9] },
   robots: { at: [-9.1, 1.35, 17.2], to: [-3, 1.15, 16.0] },
+  guns: { at: [-8.3, 1.75, 17.9], to: [-3, 1.0, 16.0] },
   tanks: { at: [-4.6, 2.9, 21.2], to: [3.6, 0.7, 17.4] },
 };
 type Bot = { m: Robot; x: number; z: number; yaw: number; weapon: WeaponId; kick: number; next: number };
@@ -77,22 +78,24 @@ export class Home {
     const t = this.time, shot = SHOTS[this.squad], tall = this.camera.aspect < 1, k = still ? 1 : 1 - Math.exp(-dt * 3.2);
     this.world.update(dt, "1".repeat(CLUSTER.pickups.length), this.camera.position);
     this.fx.update(dt);
-    for (const b of this.bots) {
+    for (const [n, b] of this.bots.entries()) {
+      // No Gun Game, cada um passa por todas as armas.
+      const held = this.squad === "guns" ? LADDER[Math.floor((t + n * 0.45) / 1.8 + n) % LADDER.length] : b.weapon;
       b.next -= dt;
       b.kick *= Math.exp(-dt * 12);
       if (b.next < 0 && !still) {
         // De vez em quando, um tiro para o alto.
         b.next = 5 + Math.random() * 6;
         b.kick = 1;
-        this.fx.burst({ x: b.x + Math.cos(b.yaw) * 1.3, y: 1.7, z: b.z + Math.sin(b.yaw) * 1.3, n: 10, color: WEAPONS[b.weapon].accent, glow: 2, speed: 3, up: 3, size: 0.06, life: 0.4 });
+        this.fx.burst({ x: b.x + Math.cos(b.yaw) * 1.3, y: 1.7, z: b.z + Math.sin(b.yaw) * 1.3, n: 10, color: WEAPONS[held].accent, glow: 2, speed: 3, up: 3, size: 0.06, life: 0.4 });
       }
       b.m.root.rotation.y = -(b.yaw + Math.sin(t * 0.5 + b.x) * 0.08);
       b.m.root.position.y = Math.abs(Math.sin(t * 1.6 + b.z)) * 0.02;
-      b.m.pose({ pitch: 0.12 + Math.sin(t * 0.8 + b.z * 2) * 0.07 + b.kick * 0.15, phase: 0, stride: 0, air: 0, weapon: b.weapon, kick: b.kick, dt });
+      b.m.pose({ pitch: 0.12 + Math.sin(t * 0.8 + b.z * 2) * 0.07 + b.kick * 0.15, phase: 0, stride: 0, air: 0, weapon: held, kick: b.kick, dt });
     }
     this.tanks.forEach((o, i) => {
       // Os faróis dos tanques ofuscariam os robôs vistos de frente.
-      o.m.root.visible = this.squad !== "robots" || this.at.x > -7.5;
+      o.m.root.visible = this.squad === "all" || this.squad === "tanks" || this.at.x > -7.5;
       o.m.root.rotation.y = -o.yaw; o.m.turret.rotation.y = Math.sin(t * 0.45 + i * 2) * 0.3;
     });
     const at = new Vector3(...shot.at), to = new Vector3(...shot.to), look = to.clone().sub(at);

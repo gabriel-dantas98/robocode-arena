@@ -68,3 +68,21 @@ test("FPS: treino vai do início ao resultado e volta à sala", async ({ browser
   await expect(page.locator(".room")).toContainText("Cluster Kubernetes");
   expect(errors).toEqual([]);
 });
+
+test("Gun Game: começa com a primeira arma da sequência e não deixa trocar", async ({ browser }) => {
+  const page = await (await browser.newContext({ viewport: { width: 640, height: 360 } })).newPage();
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(String(e)));
+  await page.addInitScript(setup, 0);
+  await page.goto("/");
+  await expect(page.locator(".title")).toBeVisible();
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: /^Gun Game/ }).click();
+  await expect(page.locator(".ladder")).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator(".rung")).toHaveText(["Go", "Rust", "Docker", "OpenTelemetry", "Lambda"]);
+  await page.keyboard.press("Digit3");
+  await page.waitForTimeout(500);
+  await expect(page.locator(".rung.on")).toHaveText("Go");
+  await expect(page.locator(".slot").first()).toBeHidden();
+  expect(errors).toEqual([]);
+});
