@@ -1,7 +1,8 @@
 /** Cena em primeira pessoa: câmera, arma na mão, robôs, traçados e efeitos. */
 import { AdditiveBlending, BoxGeometry, Color, DirectionalLight, DynamicDrawUsage, Fog, Group, HemisphereLight, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, PerspectiveCamera, Quaternion, Scene, Vector3 } from "three";
-import { CLUSTER, FPS, WEAPON_IDS, WEAPONS, type FpsMapId, type WeaponId } from "../../shared/fps/content";
+import { CLUSTER, FPS, WEAPON_IDS, WEAPONS, type FpsMap, type FpsMapId, type WeaponId } from "../../shared/fps/content";
 import { FPS_MAPS } from "../../shared/fps/maps";
+import { liveMap, startPods } from "../../shared/fps/pods";
 import { FF, type NetPlayer } from "../../shared/fps/protocol";
 import { castBody, castWorld, raysOf, type FpsBody, type FpsEvent } from "../../shared/fps/sim";
 import type { Quality } from "../render/engine";
@@ -69,9 +70,20 @@ export class FpsView {
     for (let i = 0; i < TRACERS; i++) { this.mesh.setMatrixAt(i, HIDDEN); this.mesh.setColorAt(i, col.set("#fff")); }
     this.scene.add(this.mesh);
   }
-  get map() { return this.world.map; }
+  private now: FpsMap = liveMap(CLUSTER, startPods(CLUSTER));
+  private pods = "";
+  /** O mapa como está agora, com os pods do momento. */
+  get map() { return this.now; }
+  setPods(d: string) {
+    if (d === this.pods) return [];
+    this.pods = d;
+    this.now = liveMap(this.now, d);
+    return this.world.setPods(d);
+  }
   setMap(id: FpsMapId) {
-    if (id === this.map.id) return;
+    this.pods = "";
+    this.now = liveMap(FPS_MAPS[id], startPods(FPS_MAPS[id]));
+    if (id === this.world.map.id) return;
     this.scene.remove(this.world.group);
     this.world.dispose();
     this.world = new FpsWorld(FPS_MAPS[id]);

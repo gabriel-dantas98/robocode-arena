@@ -2,6 +2,7 @@
 import { AdditiveBlending, BackSide, BoxGeometry, BufferAttribute, CylinderGeometry, DoubleSide, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, RepeatWrapping, RingGeometry, SphereGeometry, type BufferGeometry, type Texture } from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { WEAPONS, type FpsMap, type Solid } from "../../shared/fps/content";
+import { ENDING, nodeAt, PENDING, startPods, UP, VAGO } from "../../shared/fps/pods";
 import { canvas, font, seeded } from "../render/world";
 import { FPS_THEMES } from "./themes";
 import { buildGun, type Gun } from "./models";
@@ -23,6 +24,12 @@ export class FpsWorld {
   private guns: { root: Group; gun: Gun | null; ring: Mesh }[] = [];
   private pads: Mesh[] = [];
   private sky: Mesh;
+  private pods: { mesh: Mesh; ghost: Group; state: string; size: number; to: number }[] = [];
+  private calm: MeshStandardMaterial | null = null;
+  private alert: MeshStandardMaterial | null = null;
+  private holo = new MeshBasicMaterial({ color: "#ffc21a", transparent: true, opacity: 0.3, depthWrite: false });
+  private signs: { node: number; ok: Mesh; bad: Mesh }[] = [];
+  private live = "";
   private time = 0;
 
   constructor(readonly map: FpsMap) {
@@ -61,12 +68,42 @@ export class FpsWorld {
     this.sky = new Mesh(new SphereGeometry(110, 32, 16), new MeshBasicMaterial({ map: sky, side: BackSide, fog: false, depthWrite: false, toneMapped: false }));
     g.add(this.sky);
 
-    for (const l of map.labels) {
-      const t = canvas(512, 160, (c) => { c.font = font(Math.min(120, 850 / l.text.length)); c.textAlign = "center"; c.textBaseline = "middle"; c.fillStyle = theme.label; c.fillText(l.text, 256, 86); });
+    const sign = (l: FpsMap["labels"][number], text: string, color: string) => {
+      const t = canvas(512, 160, (c) => { c.font = font(Math.min(120, 850 / text.length)); c.textAlign = "center"; c.textBaseline = "middle"; c.fillStyle = color; c.fillText(text, 256, 86); });
       const m = new Mesh(new PlaneGeometry(6.4, 2), new MeshBasicMaterial({ map: t, transparent: true, depthWrite: false }));
       m.position.set(l.x, l.y, l.z);
       m.rotation.y = l.turn;
       g.add(m);
+      return m;
+    };
+    for (const l of map.labels) {
+      const ok = sign(l, l.text, theme.label);
+      if (map.sites) { const bad = sign(l, "NotReady", "#ff5a4a"); bad.visible = false; this.signs.push({ node: nodeAt(l.x, l.z), ok, bad }); }
+    }
+    if (map.sites) {
+      const tex = theme.tex.pod();
+      tex.wrapS = tex.wrapT = RepeatWrapping;
+      this.calm = new MeshStandardMaterial({ map: tex, ...bright });
+      const red = canvas(256, 256, (c) => {
+        c.fillStyle = "#8f1d12"; c.fillRect(0, 0, 256, 256); c.fillStyle = "#ff5a3c"; c.fillRect(12, 12, 232, 232); c.fillStyle = "#d63a22"; c.fillRect(24, 24, 208, 208);
+        c.fillStyle = "#fff1e8"; c.textAlign = "center"; c.textBaseline = "middle"; c.font = font(68); c.fillText("OOM", 128, 108); c.font = font(38); c.fillText("Killed", 128, 164);
+      });
+      red.wrapS = red.wrapT = RepeatWrapping;
+      this.alert = new MeshStandardMaterial({ map: red, ...bright, emissiveMap: red, emissive: "#ffffff" });
+      for (const s of map.sites) {
+        const x = (s.x0 + s.x1) / 2, z = (s.z0 + s.z1) / 2, w = s.x1 - s.x0, h = s.y1 - s.y0, d = s.z1 - s.z0;
+        const mesh = new Mesh(block(s, TILE.pod, true).translate(-x, -s.y0, -z), this.calm), ghost = new Group();
+        mesh.castShadow = mesh.receiveShadow = true;
+        // Aviso: o contorno no chão e o volume que o pod vai ocupar.
+        const line = new MeshBasicMaterial({ color: "#ffb000" });
+        for (const [a, b, dx, dz] of [[w, 0.12, 0, d / 2], [w, 0.12, 0, -d / 2], [0.12, d, w / 2, 0], [0.12, d, -w / 2, 0]]) ghost.add(new Mesh(new BoxGeometry(a, 0.05, b).translate(dx, 0.04, dz), line));
+        ghost.add(new Mesh(new BoxGeometry(w, h, d).translate(0, h / 2, 0), this.holo));
+        mesh.position.set(x, s.y0, z); ghost.position.copy(mesh.position);
+        g.add(mesh, ghost);
+        this.pods.push({ mesh, ghost, state: VAGO, size: 0, to: 0 });
+      }
+      this.setPods(startPods(map) + "-");
+      for (const p of this.pods) p.size = p.to;
     }
     for (const p of map.pads) {
       const base = new Mesh(new CylinderGeometry(0.95, 1.05, 0.08, 14), new MeshStandardMaterial({ color: "#1c2740", roughness: 0.5, metalness: 0.5 }));
@@ -93,6 +130,21 @@ export class FpsWorld {
       this.guns.push({ root, gun, ring });
     }
   }
+  /** Aplica o estado dos pods; devolve o que caiu e o que subiu. */
+  setPods(d: string): { x: number; y: number; z: number; up: boolean }[] {
+    if (d === this.live) return [];
+    const first = !this.live, out: { x: number; y: number; z: number; up: boolean }[] = [];
+    this.live = d;
+    this.pods.forEach((p, i) => {
+      const now = d[i], to = now === UP || now === ENDING ? 1 : 0;
+      if (to !== p.to && !first) out.push({ ...p.mesh.position, up: !!to });
+      p.state = now; p.to = to;
+      p.ghost.visible = now === PENDING;
+      p.mesh.material = now === ENDING ? this.alert! : this.calm!;
+    });
+    for (const s of this.signs) { s.bad.visible = d.at(-1) === String(s.node); s.ok.visible = !s.bad.visible; }
+    return out;
+  }
   dispose() {
     for (const p of this.guns) p.gun?.dispose();
     this.group.traverse((o) => {
@@ -101,10 +153,18 @@ export class FpsWorld {
       const m = o.material as MeshStandardMaterial;
       m.map?.dispose(); m.dispose();
     });
+    for (const m of [this.calm, this.alert, this.holo]) { (m as MeshStandardMaterial | null)?.map?.dispose(); m?.dispose(); }
   }
   update(dt: number, pickups: string, eye: { x: number; y: number; z: number }) {
     this.time += dt;
     this.sky.position.set(eye.x, 0, eye.z);
+    if (this.alert) this.alert.emissiveIntensity = 0.4 + 0.4 * Math.sin(this.time * 9);
+    this.holo.opacity = 0.34 + 0.12 * Math.sin(this.time * 6);
+    for (const p of this.pods) {
+      p.size += Math.sign(p.to - p.size) * Math.min(Math.abs(p.to - p.size), dt * 6);
+      p.mesh.visible = p.size > 0.01;
+      p.mesh.scale.y = Math.max(0.01, p.size);
+    }
     this.guns.forEach((p, i) => {
       const on = pickups[i] !== "0" && pickups[i] !== "2";
       p.ring.visible = pickups[i] !== "2";

@@ -76,6 +76,13 @@ export class FpsGame {
     const now = performance.now() / 1000;
     this.snap = m;
     this.interp.add(m, now);
+    if (m.D) {
+      for (const p of this.view.setPods(m.D)) {
+        if (p.up) this.o.sound.pad(p.x, p.z); else this.o.sound.blast(p.x, p.z, false);
+        this.view.puff(p.x, p.y, p.z, p.up ? "#ffd43b" : "#ff5a3c", 2.2);
+      }
+      this.predictor.map = this.view.map;
+    }
     this.predictor.reconcile(m);
     const b = this.predictor.body;
     if (b?.alive && !this.alive) {
@@ -229,6 +236,7 @@ export class FpsGame {
         break;
       }
       case "spawn": if (e.id === me) s.spawn(); else { const p = where(e.id); v.puff(p.x, p.y, p.z, color(e.id)); } break;
+      case "node": hud.announce(`node-${e.i + 1} ${e.ready ? "Ready" : "NotReady"}`, e.ready ? "" : "lost", 1600); if (!e.ready) s.alarm(); break;
       case "overtime": hud.announce("Prorrogação", "go", 1800); s.alarm(); break;
     }
   }

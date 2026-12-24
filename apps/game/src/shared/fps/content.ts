@@ -50,7 +50,9 @@ export type Pad = { x: number; z: number; /** Onde cai quem anda na direção su
 export type FpsPickup = { x: number; y: number; z: number; kind: WeaponId | "health" };
 export const FPS_MAP_IDS = ["cluster", "aws", "onprem"] as const;
 export type FpsMapId = (typeof FPS_MAP_IDS)[number];
-export type FpsMap = { id: FpsMapId; name: string; text: string; hw: number; hd: number; solids: Solid[]; pads: Pad[]; pickups: FpsPickup[]; spawns: [number, number, number][]; labels: { text: string; x: number; y: number; z: number; turn: number }[] };
+export type FpsMap = { id: FpsMapId; name: string; text: string; hw: number; hd: number; solids: Solid[]; pads: Pad[]; pickups: FpsPickup[]; spawns: [number, number, number][]; labels: { text: string; x: number; y: number; z: number; turn: number }[];
+  /** Mapa vivo: onde um pod pode subir. Os `replicas` primeiros começam de pé. */ sites?: Solid[]; replicas?: number;
+  /** Mapa sem os pods, quando este é o retrato de um momento. */ base?: FpsMap };
 
 export type B = [Solid["mat"], number, number, number, number, number, number];
 const half: B[] = [
@@ -59,32 +61,42 @@ const half: B[] = [
   // Nó noroeste, com escada para leste.
   ["deck", -26, 2.6, -22, -14, 3, -12], ["wall", -15, 0, -13, -14, 2.6, -12], ["rack", -25, 0, -20, -24, 2.4, -14],
   ["step", -14, 0, -21, -13, 2.5, -18], ["step", -13, 0, -21, -12, 2, -18], ["step", -12, 0, -21, -11, 1.5, -18], ["step", -11, 0, -21, -10, 1, -18], ["step", -10, 0, -21, -9, 0.5, -18],
-  ["rail", -26, 3, -12.3, -17, 4, -12], ["rail", -14.3, 3, -17.7, -14, 4, -12], ["pod", -22, 3, -17, -20, 4.2, -15],
+  ["rail", -26, 3, -12.3, -17, 4, -12], ["rail", -14.3, 3, -17.7, -14, 4, -12],
   // Ponte do nó noroeste ao plano de controle.
   ["deck", -17, 2.6, -12, -14, 3, -2], ["deck", -14, 2.6, -5, -9, 3, -2], ["step", -9, 2.6, -5, -7, 3.5, -2],
   // Nó nordeste, com escada para o sul.
   ["deck", 14, 2.6, -22, 26, 3, -12], ["wall", 14, 0, -13, 15, 2.6, -12], ["rack", 17, 0, -21, 22, 2.4, -20],
   ["step", 23, 0, -12, 26, 2.5, -11], ["step", 23, 0, -11, 26, 2, -10], ["step", 23, 0, -10, 26, 1.5, -9], ["step", 23, 0, -9, 26, 1, -8], ["step", 23, 0, -8, 26, 0.5, -7],
-  ["rail", 14, 3, -12.3, 22.7, 4, -12], ["rail", 14, 3, -22, 14.3, 4, -17], ["pod", 19, 3, -18, 21, 4.2, -16],
+  ["rail", 14, 3, -12.3, 22.7, 4, -12], ["rail", 14, 3, -22, 14.3, 4, -17],
   // Ponte do nó nordeste ao plano de controle.
   ["deck", 3, 2.6, -17, 14, 3, -14], ["deck", 3, 2.6, -14, 6, 3, -8], ["step", 3, 2.6, -8, 6, 3.5, -6],
-  // Coberturas no chão.
-  ["pod", -12, 0, 8, -10, 2.6, 14], ["pod", -4, 0, 11, 0, 1.2, 13], ["pod", -20, 0, 2, -17, 1.2, 4], ["rack", -22, 0, -8, -21, 3, 0],
-  ["pod", 9, 0, -11, 12, 1.2, -9], ["pod", -7, 0, -11, -5, 1.2, -9], ["pod", 17, 0, -8, 19, 2.2, -5], ["pod", -7, 0, 18, -5, 2.2, 20],
+  ["rack", -22, 0, -8, -21, 3, 0],
   // Plano de controle: pilares e coberturas no alto.
-  ["wall", -7, 0, -6, -6, 3.5, -5], ["wall", 6, 0, -6, 7, 3.5, -5], ["pod", -5, 4, 2, -3, 5.1, 4], ["rail", -7, 4, -2, -6.7, 5, 1.7], ["rail", -7, 4, -6, 2.7, 5, -5.7],
+  ["wall", -7, 0, -6, -6, 3.5, -5], ["wall", 6, 0, -6, 7, 3.5, -5], ["rail", -7, 4, -2, -6.7, 5, 1.7], ["rail", -7, 4, -6, 2.7, 5, -5.7],
 ];
 export const solid = ([mat, x0, y0, z0, x1, y1, z1]: B): Solid => ({ mat, x0, y0, z0, x1, y1, z1 });
 export const spin = (s: Solid): Solid => ({ ...s, x0: -s.x1, x1: -s.x0, z0: -s.z1, z1: -s.z0 });
 export const both = <T,>(a: T[], f: (v: T) => T) => a.flatMap((v) => [v, f(v)]);
 export const spin3 = ([x, y, z]: [number, number, number]): [number, number, number] => [-x, y, -z];
 
+const site = (s: B[]) => both(s.map(solid), spin);
+/** Pods que começam de pé e, depois, os lugares vagos. Dois lugares nunca ficam a menos de um corpo um do outro. */
+const PODS = site([
+  ["pod", -12, 0, 8, -10, 2.6, 14], ["pod", -4, 0, 11, 0, 1.2, 13], ["pod", -20, 0, 2, -17, 1.2, 4], ["pod", -20, 0, -10, -18, 2.2, -7], ["pod", -7, 0, -11, -5, 1.2, -9],
+  ["pod", 17, 0, -8, 19, 2.2, -5], ["pod", -7, 0, 18, -5, 2.2, 20], ["pod", -22, 3, -17, -20, 4.2, -15], ["pod", 19, 3, -18, 21, 4.2, -16], ["pod", -5, 4, 2, -3, 5.1, 4],
+]);
+const FREE = site([
+  ["pod", -13, 0, -9, -11, 1.2, -7], ["pod", -4, 0, -15, -2, 2.6, -13], ["pod", -7, 0, -21, -5, 1.2, -18], ["pod", -11, 0, -15, -9, 1.2, -13],
+  ["pod", -20, 0, -3, -18, 1.2, -1], ["pod", -19, 0, 9, -17, 2.6, 10.9], ["pod", -2, 0, 16, 0, 2.6, 18],
+]);
+
 export const CLUSTER: FpsMap = {
-  id: "cluster", name: "Cluster Kubernetes", text: "Dois andares em volta do plano de controle. Tem espaço para todo tipo de arma.", hw: 26, hd: 22,
+  id: "cluster", name: "Cluster Kubernetes", text: "Vivo: os pods caem e sobem em outro lugar durante a partida, e um node pode ficar NotReady.", hw: 26, hd: 22,
   solids: [
     ...both(half.map(solid), spin),
     solid(["deck", -7, 3.5, -6, 7, 4, 6]), solid(["core", -2, 0, -2, 2, 3.5, 2]),
   ],
+  sites: [...PODS, ...FREE], replicas: PODS.length,
   pads: both<Pad>([{ x: -9.5, z: 3.5, to: [-5.5, 4, 4.9] }, { x: 9.5, z: -13, to: [9.5, 3, -15.5] }], (p) => ({ x: -p.x, z: -p.z, to: spin3(p.to) })),
   pickups: [
     { x: 0, y: 4, z: 0, kind: "lambda" },

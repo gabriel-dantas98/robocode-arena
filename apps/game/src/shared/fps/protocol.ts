@@ -6,6 +6,7 @@ import type { FpsBody, FpsEvent, FpsInput, FpsPlayer, FpsState } from "./sim";
 export type FpsRow = [id: number, x: number, y: number, z: number, yaw: number, pitch: number, hp: number, flags: number];
 export type FpsSnap = {
   t: "f"; k: number; a: number; r: number; o: 0 | 1; T: FpsRow[]; P: string;
+  /** Mapa vivo: o estado de cada pod e, no fim, o node fora do ar ("-": nenhum). */ D?: string;
   me: number[] | null; w: number; S?: ScoreRow[]; E?: [tick: number, ev: FpsEvent][];
 };
 const num = (v: unknown, lo: number, hi: number): v is number => typeof v === "number" && Number.isFinite(v) && v >= lo && v <= hi;
@@ -46,6 +47,7 @@ export const decodePlayer = (r: FpsRow): NetPlayer => ({
   id: r[0], x: r[1] / 100, y: r[2] / 100, z: r[3] / 100, yaw: r[4] / 1000, pitch: r[5] / 1000, hp: r[6], flags: r[7], weapon: (r[7] >> 5) & 15, level: r[7] >> 9,
 });
 export const encodeFpsShared = (s: FpsState): Omit<FpsSnap, "a" | "me" | "w" | "S" | "E"> => ({
+  ...(s.map.sites && { D: s.cluster.pods + (s.cluster.node < 0 ? "-" : s.cluster.node) }),
   t: "f", k: s.tick, r: Math.round(s.time * 10) / 10, o: s.overtime ? 1 : 0, T: s.players.map(row), P: /* 2: não existe neste modo. */ s.pickups.map((p) => (p <= 0 ? 1 : p === Infinity ? 2 : 0)).join(""),
 });
 export const encodeFpsScores = (s: FpsState): ScoreRow[] => s.players.map((t) => [t.id, t.score, t.kills, t.deaths, t.assists, t.level, t.xp, t.minor, t.patch]);

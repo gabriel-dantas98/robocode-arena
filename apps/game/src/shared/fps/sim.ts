@@ -2,6 +2,7 @@
 import { DT, LEVEL_XP, MAX_LEVEL, MODES } from "../content";
 import { FPS, LADDER, rungOf, WEAPON_IDS, WEAPONS, type FpsMap, type FpsMapId, type Solid } from "./content";
 import { FPS_MAPS } from "./maps";
+import { liveMap, POD, startPods, stepPods } from "./pods";
 
 export type FpsInput = {
   seq: number;
@@ -39,19 +40,22 @@ export type FpsEvent =
   | { k: "level"; id: number; level: number }
   /** Gun Game: passou para a arma `w`. */
   | { k: "gun"; id: number; w: number }
+  /** Mapa vivo: um node saiu do ar ou voltou. */
+  | { k: "node"; i: number; ready: boolean }
   | { k: "overtime" };
 export type FpsState = {
   /** Gun Game. */ guns: boolean;
   map: FpsMap; tick: number; time: number; goal: number; overtime: boolean; over: boolean; winner: number;
   players: FpsPlayer[]; /** Segundos até voltar; 0 é disponível. */ pickups: number[]; events: FpsEvent[]; rng: number;
+  /** Pods de pé, segundos até a próxima mudança, trocas feitas e o node fora do ar (-1: nenhum). */ cluster: { pods: string; t: number; rolls: number; node: number };
 };
 
 export function createFps(o: { seed: number; duration?: number; goal?: number; mode?: "fps" | "gungame"; map?: FpsMapId }): FpsState {
-  const map = FPS_MAPS[o.map ?? "cluster"], mode = MODES[o.mode ?? "fps"], guns = o.mode === "gungame";
+  const base = FPS_MAPS[o.map ?? "cluster"], pods = startPods(base), map = liveMap(base, pods), mode = MODES[o.mode ?? "fps"], guns = o.mode === "gungame";
   return {
     guns,
     map, tick: 0, time: o.duration ?? mode.duration, goal: o.goal ?? mode.goal, overtime: false, over: false, winner: -1,
-    players: [], pickups: map.pickups.map((p) => (guns && p.kind !== "health" ? Infinity : 0)), events: [], rng: o.seed >>> 0,
+    players: [], pickups: map.pickups.map((p) => (guns && p.kind !== "health" ? Infinity : 0)), events: [], rng: o.seed >>> 0, cluster: { pods, t: POD.rest, rolls: 0, node: -1 },
   };
 }
 const mix = (n: number) => {
@@ -361,11 +365,20 @@ function collect(s: FpsState, p: FpsPlayer) {
   });
 }
 
+/** Quem está no lugar de um pod novo sobe com ele; sem espaço para a cabeça, sai pelo lado mais perto. */
+function lift(m: FpsMap, p: FpsPlayer, b: Solid) {
+  const r = FPS.half + EPS, sides = [{ x: b.x0 - r, z: p.z }, { x: b.x1 + r, z: p.z }, { x: p.x, z: b.z0 - r }, { x: p.x, z: b.z1 + r }]
+    .map((q) => ({ ...q, y: p.y })).sort((q, w) => Math.hypot(q.x - p.x, q.z - p.z) - Math.hypot(w.x - p.x, w.z - p.z));
+  const to = [{ x: p.x, y: b.y1, z: p.z }, ...sides].find((q) => !stuck(m, q)) ?? { x: p.x, y: b.y1, z: p.z };
+  Object.assign(p, to, { vy: 0, ground: to.y === b.y1 });
+}
+
 /** Cada jogador pode trazer uma entrada, várias (recuperando atraso) ou uma lista vazia, que o deixa parado no tempo. */
 export function stepFps(s: FpsState, inputs: Map<number, FpsInput | FpsInput[]>) {
   if (s.over) return;
   s.tick++;
   for (let i = 0; i < s.pickups.length; i++) s.pickups[i] = cool(s.pickups[i]);
+  for (const b of stepPods(s, () => random(s))) for (const p of s.players) if (p.alive && touches(b, p)) lift(s.map, p, b);
   for (const p of s.players) {
     if (!p.alive) { p.respawnT = cool(p.respawnT); if (p.respawnT <= 0) spawn(s, p); continue; }
     for (const i of [inputs.get(p.id) ?? idleFps(p.yaw)].flat()) {

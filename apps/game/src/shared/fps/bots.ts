@@ -53,7 +53,7 @@ export class FpsNav {
     return best;
   }
   /** Caminho mais curto, sem o ponto de partida. */
-  path(from: Pt, to: Pt): { p: Pt; jump: boolean }[] {
+  path(from: Pt, to: Pt, shut?: Uint8Array): { p: Pt; jump: boolean }[] {
     const a = this.near(from), b = this.near(to);
     if (a < 0 || b < 0 || a === b) return [];
     const goal = this.nodes[b], g = new Float32Array(this.nodes.length).fill(Infinity), prev = new Int32Array(this.nodes.length).fill(-1), leap = new Uint8Array(this.nodes.length);
@@ -69,6 +69,7 @@ export class FpsNav {
       }
       if (i === b) break;
       for (const e of this.edges[i]) {
+        if (shut?.[e.to]) continue;
         const c = g[i] + e.cost;
         if (c >= g[e.to]) continue;
         g[e.to] = c; prev[e.to] = i; leap[e.to] = +e.jump;
@@ -85,7 +86,15 @@ export class FpsNav {
   }
 }
 const navs = new Map<FpsMap, FpsNav>();
-export const navOf = (m: FpsMap) => { let n = navs.get(m); if (!n) navs.set(m, (n = new FpsNav(m))); return n; };
+/** Em um mapa vivo, a grade é a do mapa sem pods; `shutOf` diz o que está tapado agora. */
+export const navOf = (map: FpsMap) => { const m = map.base ?? map; let n = navs.get(m); if (!n) navs.set(m, (n = new FpsNav(m))); return n; };
+const shuts = new WeakMap<FpsMap, Uint8Array>();
+export function shutOf(m: FpsMap): Uint8Array | undefined {
+  if (!m.base) return undefined;
+  let u = shuts.get(m);
+  if (!u) { const pods = { ...m, solids: m.solids.slice(m.base.solids.length) }; shuts.set(m, (u = Uint8Array.from(navOf(m).nodes, (n) => +stuck(pods, n)))); }
+  return u;
+}
 
 /** Distância que cada arma prefere manter. */
 const KEEP: Partial<Record<WeaponId, number>> = { rust: 4, prometheus: 1, docker: 8 };
@@ -200,7 +209,7 @@ export class FpsBot {
     }
     if (s.tick >= this.planAt && me.ground) {
       this.planAt = s.tick + 70 + Math.floor(this.rand() * 30);
-      this.route = nav.path(me, this.goal);
+      this.route = nav.path(me, this.goal, shutOf(s.map));
       if (!this.route.length) this.goal = null;
     }
   }

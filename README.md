@@ -76,9 +76,11 @@ Quem cai recebe um erro ligado à tecnologia que derrubou, como OOMKilled ou `pa
 
 | Mapa | Proposta |
 |---|---|
-| Cluster Kubernetes | Dois andares em volta do plano de controle |
+| Cluster Kubernetes | Vivo: 20 pods mudam de lugar durante a partida, e um node pode ficar `NotReady` |
 | AWS us-east-1 | Aberto, com ilhas em três alturas e pontes estreitas; bom para tiro de longe |
 | On-premise | Fechado, com teto, corredores de racks e uma passarela; bom para briga de perto |
+
+No cluster, a cada 8 s alguns pods caem e outros sobem em lugares vagos, sempre com 3 s de aviso: vermelho vai cair, amarelo vai subir. Quem estiver no lugar de um pod novo sobe com ele. De cinco em cinco trocas, um node sai do ar, perde todos os pods e volta duas trocas depois. As regras ficam em `src/shared/fps/pods.ts`.
 
 O jogo rápido sorteia o mapa, e a sala deixa escolher. As plantas ficam em `src/shared/fps/maps.ts` (a do cluster, em `content.ts`) e a aparência em `src/client/fps/themes.ts`.
 
