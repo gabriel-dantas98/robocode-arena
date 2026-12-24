@@ -1,0 +1,90 @@
+/** Predição do próprio jogador e interpolação dos outros no modo em primeira pessoa. */
+import { DT, TICK_RATE } from "../../shared/content";
+import { CLUSTER, FPS } from "../../shared/fps/content";
+import { decodeFpsBody, decodePlayer, FF, type FpsSnap, type NetPlayer } from "../../shared/fps/protocol";
+import { control, type FpsActs, type FpsBody, type FpsInput } from "../../shared/fps/sim";
+import { angleDiff } from "../../shared/sim";
+
+/** Atraso com que os outros são desenhados. Curto, para caber na compensação do servidor. */
+export const FPS_DELAY = 0.067;
+
+export class FpsPredictor {
+  body: FpsBody | null = null;
+  /** Tamanho da última correção, para diagnóstico e testes. */
+  correction = 0;
+  private off = { x: 0, y: 0, z: 0 };
+  private prev = { x: 0, y: 0, z: 0 };
+  private pending: FpsInput[] = [];
+
+  reset() { this.body = null; this.pending = []; this.off = { x: 0, y: 0, z: 0 }; }
+  push(i: FpsInput): FpsActs | null {
+    const b = this.body;
+    if (!b?.alive) return null;
+    const y = b.y;
+    this.prev = { x: b.x, y: b.y, z: b.z };
+    this.pending.push(i);
+    if (this.pending.length > 180) this.pending.shift();
+    const acts = control(CLUSTER, b, i);
+    // Degraus: a câmera sobe aos poucos, sem trancos.
+    if (b.ground && Math.abs(b.y - y) > 0.12 && Math.abs(b.y - y) <= FPS.step + 0.01) { this.off.y += y - b.y; this.prev.y = b.y; }
+    return acts;
+  }
+  reconcile(s: FpsSnap) {
+    if (!s.me) return this.reset();
+    const next = decodeFpsBody(s.me), old = this.body;
+    this.body = next;
+    if (!next.alive || !old?.alive) {
+      this.pending = [];
+      this.off = { x: 0, y: 0, z: 0 };
+      this.prev = { x: next.x, y: next.y, z: next.z };
+      return;
+    }
+    this.pending = this.pending.filter((i) => i.seq > s.a);
+    for (const i of this.pending) control(CLUSTER, next, i);
+    const d = { x: old.x - next.x, y: old.y - next.y, z: old.z - next.z };
+    this.correction = Math.hypot(d.x, d.y, d.z);
+    if (this.correction > 4) { this.off = { x: 0, y: 0, z: 0 }; this.prev = { x: next.x, y: next.y, z: next.z }; return; }
+    for (const k of ["x", "y", "z"] as const) { this.off[k] += d[k]; this.prev[k] -= d[k]; }
+  }
+  /** Posição para desenhar; `alpha` é a fração até o próximo tick local. */
+  view(alpha: number, dt: number) {
+    const b = this.body!, k = Math.exp(-dt * 14), out = { x: 0, y: 0, z: 0 };
+    for (const a of ["x", "y", "z"] as const) { this.off[a] *= k; out[a] = this.prev[a] + (b[a] - this.prev[a]) * alpha + this.off[a]; }
+    return out;
+  }
+}
+
+export class FpsInterp {
+  private snaps: { k: number; t: Map<number, NetPlayer>; pickups: string }[] = [];
+  private offset: number | null = null;
+  reset() { this.snaps = []; this.offset = null; }
+  add(m: FpsSnap, now: number) {
+    const last = this.snaps.at(-1);
+    if (last && m.k < last.k) this.reset(); // partida nova
+    const o = m.k * DT - now;
+    if (this.offset === null || Math.abs(o - this.offset) > 0.5) this.offset = o;
+    else this.offset += (o - this.offset) * 0.05;
+    this.snaps.push({ k: m.k, t: new Map(m.T.map((r) => [r[0], decodePlayer(r)])), pickups: m.P });
+    if (this.snaps.length > 40) this.snaps.shift();
+  }
+  /** Tick que está na tela. É ele que o servidor usa para conferir os tiros. */
+  tick(now: number) {
+    const at = (now + (this.offset ?? 0) - FPS_DELAY) * TICK_RATE;
+    return Math.max(0, Math.min(at, this.snaps.at(-1)?.k ?? 0));
+  }
+  sample(now: number): { players: NetPlayer[]; pickups: string } | null {
+    if (!this.snaps.length) return null;
+    const at = this.tick(now);
+    while (this.snaps.length > 2 && this.snaps[1].k <= at) this.snaps.shift();
+    const a = this.snaps[0], b = this.snaps[1] ?? a, f = b.k > a.k ? Math.max(0, Math.min(1, (at - a.k) / (b.k - a.k))) : 1;
+    return {
+      pickups: b.pickups,
+      players: [...b.t.values()].map((t) => {
+        const p = a.t.get(t.id);
+        // Renascer não desliza pelo mapa.
+        if (!p || !(p.flags & FF.alive) || !(t.flags & FF.alive) || Math.hypot(t.x - p.x, t.y - p.y, t.z - p.z) > 3) return f < 0.5 && p ? p : t;
+        return { ...t, x: p.x + (t.x - p.x) * f, y: p.y + (t.y - p.y) * f, z: p.z + (t.z - p.z) * f, yaw: p.yaw + angleDiff(t.yaw, p.yaw) * f, pitch: p.pitch + (t.pitch - p.pitch) * f };
+      }),
+    };
+  }
+}

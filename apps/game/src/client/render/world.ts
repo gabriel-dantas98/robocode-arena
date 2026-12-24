@@ -9,7 +9,7 @@ import { buildPickup } from "./models";
 
 type G2 = CanvasRenderingContext2D;
 const PX = 24;
-const canvas = (w: number, h: number, draw: (g: G2) => void) => {
+export const canvas = (w: number, h: number, draw: (g: G2) => void) => {
   const c = document.createElement("canvas");
   c.width = w; c.height = h;
   draw(c.getContext("2d")!);
@@ -19,8 +19,8 @@ const canvas = (w: number, h: number, draw: (g: G2) => void) => {
   return t;
 };
 /** Sequência fixa para o cenário ficar igual em toda carga. */
-const seeded = (s: number) => () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
-const font = (px: number, w = 800) => `${w} ${px}px Oxanium, sans-serif`;
+export const seeded = (s: number) => () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
+export const font = (px: number, w = 800) => `${w} ${px}px Oxanium, sans-serif`;
 
 /** Pincel em metros sobre a textura do chão. */
 class Floor {
@@ -54,12 +54,12 @@ class Floor {
     for (let z = -hd; z < hd; z += size) for (let x = -hw; x < hw; x += size) this.rect(x + 0.04, z + 0.04, x + size - 0.04, z + size - 0.04, color(rnd));
   }
 }
-const heptagon = (g: G2, x: number, y: number, r: number) => {
+export const heptagon = (g: G2, x: number, y: number, r: number) => {
   g.beginPath();
   for (let i = 0; i < 7; i++) { const a = -Math.PI / 2 + (i / 7) * Math.PI * 2; g[i ? "lineTo" : "moveTo"](x + Math.cos(a) * r, y + Math.sin(a) * r); }
   g.closePath();
 };
-const helm = (g: G2, x: number, y: number, r: number, stroke: string, w: number) => {
+export const helm = (g: G2, x: number, y: number, r: number, stroke: string, w: number) => {
   g.strokeStyle = stroke; g.lineWidth = w;
   g.beginPath(); g.arc(x, y, r * 0.56, 0, 7); g.stroke();
   for (let i = 0; i < 7; i++) {

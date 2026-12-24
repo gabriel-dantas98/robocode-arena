@@ -1,6 +1,6 @@
 # Infra Arena
 
-Jogo de tanques 3D multiplayer no navegador, hospedado pelo seu time com containers. Seus colegas abrem o link e jogam, sem instalar nada.
+Jogo multiplayer 3D no navegador, com batalha de tanques e um modo FPS, hospedado pelo seu time com containers. Seus colegas abrem o link e jogam, sem instalar nada.
 
 ```bash
 docker compose up -d --build
@@ -12,7 +12,7 @@ Para jogar pela internet sem máquina própria, [publique na Cloudflare](docs/DE
 
 | Endereço | O que é |
 |---|---|
-| `/` | Mata-mata solo e em times, com 9 tanques, 4 mapas, até 12 por sala e bots |
+| `/` | Tanques, solo ou em times (9 tanques, 4 mapas, até 12 por sala), e FPS todos contra todos (até 10). Bots completam as vagas |
 | `/g/CODIGO` | Convite direto para uma sala |
 
 ## Como jogar
@@ -48,6 +48,27 @@ Cada tanque homenageia uma tecnologia. Causar dano carrega o Super.
 
 O esconderijo é aplicado no navegador: o servidor envia a posição de todos, então um cliente modificado consegue ver quem está na nuvem.
 
+## FPS
+
+Primeira pessoa, todos contra todos, em um cluster Kubernetes de dois andares. Vence quem fizer 20 eliminações ou estiver na frente depois de 5 minutos.
+
+| Ação | Teclado e mouse | Controle |
+|---|---|---|
+| Mover e mirar | WASD e mouse | Analógicos |
+| Atirar / Aproximar | Botão esquerdo / direito | RT / LT |
+| Pular / Dash | Espaço / Shift | A / B |
+| Trocar arma | 1, 2, 3, Q ou roda | Y |
+
+| Arma | Tipo | Onde |
+|---|---|---|
+| Go | Metralhadora, munição infinita | Você já começa com ela |
+| Rust | Escopeta | Em quatro pontos do mapa |
+| Lambda | Sniper que carrega antes de atirar. Depois do primeiro tiro fica quente e sai mais rápido | No topo do control plane |
+
+Bases verdes lançam para o andar de cima. A versão do robô sobe com eliminações, como nos tanques. Sensibilidade e campo de visão ficam em Opções.
+
+**Quem decide o quê:** mira, movimento e efeito do tiro acontecem no navegador, na hora. Acerto, dano e munição são do servidor, que volta até 200 ms no tempo para conferir o que estava na sua tela. Nos testes com rede simulada, isso cobre até 160 ms de atraso. O preço é ser atingido, às vezes, logo depois de se esconder. O servidor envia a posição de todos, então um cliente modificado consegue ver através das paredes.
+
 ## Desenvolvimento do jogo
 
 ```bash
@@ -63,7 +84,7 @@ bun run check && bun run test
 
 | Pasta | Conteúdo |
 |---|---|
-| `src/shared` | Regras, mapas, balanceamento (`content.ts`), bots e protocolo. Roda no servidor e no navegador |
+| `src/shared` | Regras, mapas, balanceamento (`content.ts`), bots e protocolo. Roda no servidor e no navegador. O FPS fica em `fps/`, aqui e em `src/client` |
 | `src/server` | Salas, HTTP e WebSocket. O servidor decide movimento, tiros e placar. `hub.ts` é o núcleo; `app.ts` é a entrada para Bun, e `deploy/cloudflare/worker.ts`, para a Cloudflare |
 | `src/client` | Three.js, predição, som sintetizado e telas |
 
@@ -77,7 +98,7 @@ cd apps/game && bun run build && GAME_MATCH_SECONDS=20 bun run start
 cd e2e && bun install && ARENA_URL=http://127.0.0.1:7620 bunx playwright test
 ```
 
-Para conferir a versão publicada, aponte `ARENA_URL` para o endereço dela e rode `bunx playwright test -g "próprio tiro|primeira vez|inexistente"`. O teste do tiro soma 150 ms de rede e mede quanto o projétil demora para aparecer na tela.
+Para conferir a versão publicada, aponte `ARENA_URL` para o endereço dela e rode `bunx playwright test -g "próprio tiro|primeira vez|inexistente|FPS: o tiro"`. O teste do tiro soma 150 ms de rede e mede quanto o projétil demora para aparecer na tela.
 
 Teste de carga com 40 clientes: `bun run load` em `apps/game`, com o servidor no ar.
 

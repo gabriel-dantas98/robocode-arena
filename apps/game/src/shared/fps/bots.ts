@@ -1,0 +1,193 @@
+/** Bots do modo em primeira pessoa: navegam pelos dois andares e devolvem a mesma entrada de uma pessoa. */
+import { angleDiff } from "../sim";
+import { DT, type BotLevel } from "../content";
+import { FPS, FPS_BOTS, WEAPON_IDS, WEAPONS, type FpsMap, type FpsPickup } from "./content";
+import { ammoOf, fpsMaxHp, idleFps, sees, stuck, type FpsInput, type FpsPlayer, type FpsState } from "./sim";
+
+type Pt = { x: number; y: number; z: number };
+type Edge = { to: number; cost: number; jump: boolean };
+
+/** Grade de 1 m com um ponto por piso em que se cabe em pé. */
+export class FpsNav {
+  readonly nodes: Pt[] = [];
+  readonly edges: Edge[][] = [];
+  private cells = new Map<number, number[]>();
+  constructor(readonly map: FpsMap) {
+    const { hw, hd } = map;
+    for (let z = -hd; z < hd; z++) for (let x = -hw; x < hw; x++) {
+      const cx = x + 0.5, cz = z + 0.5, list: number[] = [];
+      const tops = new Set([0, ...map.solids.filter((s) => cx > s.x0 && cx < s.x1 && cz > s.z0 && cz < s.z1).map((s) => s.y1)]);
+      for (const y of tops) if (y < 6 && !stuck(map, { x: cx, y, z: cz })) { list.push(this.nodes.length); this.nodes.push({ x: cx, y, z: cz }); }
+      this.cells.set(this.key(x, z), list);
+    }
+    this.nodes.forEach((n, i) => {
+      const out: Edge[] = [], x = Math.floor(n.x), z = Math.floor(n.z);
+      const reach = (dx: number, dz: number) => (this.cells.get(this.key(x + dx, z + dz)) ?? []).filter((j) => {
+        const dy = this.nodes[j].y - n.y;
+        // Subir pulando exige espaço para a cabeça.
+        return dy <= FPS.step || (dy <= 1.25 && !stuck(map, { ...n, y: n.y + dy + 0.05 }));
+      });
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) for (const j of reach(dx, dz)) {
+        const dy = this.nodes[j].y - n.y;
+        if (dy < -FPS.step && stuck(map, { x: this.nodes[j].x, y: n.y, z: this.nodes[j].z })) continue;
+        out.push({ to: j, cost: 1 + (dy > FPS.step ? 2 : 0) + (dy < -1 ? 0.5 : 0), jump: dy > FPS.step });
+      }
+      const flat = (dx: number, dz: number) => (this.cells.get(this.key(x + dx, z + dz)) ?? []).find((j) => Math.abs(this.nodes[j].y - n.y) < 0.05);
+      for (const [dx, dz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+        const j = flat(dx, dz);
+        if (j !== undefined && flat(dx, 0) !== undefined && flat(0, dz) !== undefined) out.push({ to: j, cost: 1.414, jump: false });
+      }
+      if (n.y === 0) for (const p of map.pads) if (Math.hypot(p.x - n.x, p.z - n.z) < 0.8) out.push({ to: this.near({ x: p.to[0], y: p.to[1], z: p.to[2] }), cost: 5, jump: false });
+      this.edges.push(out);
+    });
+  }
+  private key(x: number, z: number) { return (z + 100) * 1000 + x + 100; }
+  near(p: Pt): number {
+    const x = Math.floor(p.x), z = Math.floor(p.z);
+    let best = -1, bestD = Infinity;
+    for (let r = 0; r < 4 && best < 0; r++) for (let a = -r; a <= r; a++) for (let b = -r; b <= r; b++) for (const i of this.cells.get(this.key(x + a, z + b)) ?? []) {
+      const n = this.nodes[i], d = Math.hypot(n.x - p.x, n.z - p.z) + Math.abs(n.y - p.y) * (n.y > p.y + 0.6 ? 6 : 2);
+      if (d < bestD) { bestD = d; best = i; }
+    }
+    return best;
+  }
+  /** Caminho mais curto, sem o ponto de partida. */
+  path(from: Pt, to: Pt): { p: Pt; jump: boolean }[] {
+    const a = this.near(from), b = this.near(to);
+    if (a < 0 || b < 0 || a === b) return [];
+    const goal = this.nodes[b], g = new Float32Array(this.nodes.length).fill(Infinity), prev = new Int32Array(this.nodes.length).fill(-1), leap = new Uint8Array(this.nodes.length);
+    const h = (i: number) => Math.hypot(this.nodes[i].x - goal.x, this.nodes[i].z - goal.z);
+    const heap: [number, number][] = [[h(a), a]];
+    g[a] = 0;
+    while (heap.length) {
+      const [, i] = heap[0], end = heap.pop()!;
+      if (heap.length) {
+        let k = 0;
+        for (;;) { const l = 2 * k + 1, r = l + 1, c = r < heap.length && heap[r][0] < heap[l][0] ? r : l; if (c >= heap.length || heap[c][0] >= end[0]) break; heap[k] = heap[c]; k = c; }
+        heap[k] = end;
+      }
+      if (i === b) break;
+      for (const e of this.edges[i]) {
+        const c = g[i] + e.cost;
+        if (c >= g[e.to]) continue;
+        g[e.to] = c; prev[e.to] = i; leap[e.to] = +e.jump;
+        const it: [number, number] = [c + h(e.to), e.to];
+        let k = heap.push(it) - 1;
+        while (k) { const up = (k - 1) >> 1; if (heap[up][0] <= it[0]) break; heap[k] = heap[up]; k = up; }
+        heap[k] = it;
+      }
+    }
+    if (prev[b] < 0) return [];
+    const out: { p: Pt; jump: boolean }[] = [];
+    for (let i = b; i !== a; i = prev[i]) out.push({ p: this.nodes[i], jump: !!leap[i] });
+    return out.reverse();
+  }
+}
+const navs = new Map<FpsMap, FpsNav>();
+export const navOf = (m: FpsMap) => { let n = navs.get(m); if (!n) navs.set(m, (n = new FpsNav(m))); return n; };
+
+export class FpsBot {
+  private rng: number;
+  private foe = -1;
+  private seenFor = 0;
+  private lostFor = 9;
+  private last: Pt | null = null;
+  private route: { p: Pt; jump: boolean }[] = [];
+  private planAt = 0;
+  private goalAt = 0;
+  private goal: Pt | FpsPickup | null = null;
+  private side = 1;
+  private sideAt = 0;
+  private err = { a: 0, p: 0, at: 0 };
+  private yaw = 0; private pitch = 0;
+  private stillFor = 0;
+  private was: Pt = { x: 0, y: 0, z: 0 };
+
+  constructor(private readonly level: BotLevel, seed: number) { this.rng = seed >>> 0; }
+  private rand() { this.rng = (Math.imul(this.rng, 1664525) + 1013904223) >>> 0; return this.rng / 4294967296; }
+
+  think(s: FpsState, me: FpsPlayer): FpsInput {
+    const i = idleFps(me.yaw), L = FPS_BOTS[this.level];
+    if (!me.alive) { this.route = []; this.goal = null; this.foe = -1; this.yaw = me.yaw; return i; }
+    if (s.tick - me.bornAt < 2) this.yaw = me.yaw;
+
+    // Quem está à vista. O alvo atual tem preferência, para não ficar trocando.
+    if ((s.tick + me.id) % 6 === 0 || this.foe >= 0) {
+      let best: FpsPlayer | null = null, bestD = Infinity;
+      for (const t of s.players) {
+        if (t === me || !t.alive || t.protT > 0 || ((s.tick + me.id) % 6 !== 0 && t.id !== this.foe)) continue;
+        const d = Math.hypot(t.x - me.x, t.y - me.y, t.z - me.z) * (t.id === this.foe ? 0.6 : 1);
+        const front = Math.abs(angleDiff(Math.atan2(t.z - me.z, t.x - me.x), this.yaw)) < 1.3 || d < 7 || me.calmT < 1;
+        if (d < bestD && front && sees(s.map, me, t)) { best = t; bestD = d; }
+      }
+      if (best) { if (best.id !== this.foe) this.seenFor = 0; this.foe = best.id; this.last = { x: best.x, y: best.y, z: best.z }; this.lostFor = 0; }
+      else { this.foe = -1; this.seenFor = 0; }
+    }
+    this.lostFor += DT;
+    const foe = s.players.find((t) => t.id === this.foe && t.alive);
+
+    this.travel(s, me, !!foe);
+    let dirX = 0, dirZ = 0;
+    const next = this.route[0];
+    if (next) {
+      const dx = next.p.x - me.x, dz = next.p.z - me.z, d = Math.hypot(dx, dz);
+      if (d < 0.45 && Math.abs(next.p.y - me.y) < 1) this.route.shift();
+      else { dirX = dx / (d || 1); dirZ = dz / (d || 1); i.jump = next.jump && next.p.y > me.y + 0.3; }
+    }
+
+    let wantYaw = next ? Math.atan2(dirZ, dirX) : this.yaw, wantPitch = 0;
+    if (foe) {
+      this.seenFor += DT;
+      const dx = foe.x - me.x, dz = foe.z - me.z, d = Math.hypot(dx, dz);
+      if (s.tick > this.err.at) this.err = { a: (this.rand() - 0.5) * 2 * L.error, p: (this.rand() - 0.5) * 1.4 * L.error, at: s.tick + 20 + this.rand() * 25 };
+      wantYaw = Math.atan2(dz, dx) + this.err.a;
+      wantPitch = Math.atan2(foe.y + 1.05 - (me.y + FPS.eye), d) + this.err.p;
+      if (s.tick > this.sideAt) { this.side = this.rand() < 0.5 ? -1 : 1; this.sideAt = s.tick + 25 + this.rand() * 50; }
+      // Contorna o alvo sem abandonar o caminho.
+      const ax = dx / (d || 1), az = dz / (d || 1), keep = WEAPON_IDS[me.weapon] === "rust" ? 4 : 11, push = d > keep + 3 ? 0.5 : d < keep - 3 ? -0.8 : 0;
+      // Indo buscar um item, segue o caminho e só ginga.
+      const errand = !!this.goal && "kind" in this.goal && !!next, go = errand ? 1 : 0.7, dodge = L.strafe * (errand ? 0.35 : 1);
+      dirX = dirX * go + (-az * this.side + ax * (errand ? 0 : push)) * dodge;
+      dirZ = dirZ * go + (ax * this.side + az * (errand ? 0 : push)) * dodge;
+      const off = Math.abs(angleDiff(wantYaw, this.yaw)) + Math.abs(wantPitch - this.pitch);
+      // Rajadas de 0,6 s com 0,4 s de pausa.
+      const burst = WEAPON_IDS[me.weapon] !== "go" || (s.tick + me.id * 13) % 60 < 36;
+      i.fire = burst && this.seenFor > L.react && off < (me.charge > 0 ? 0.3 : 0.1) && d < WEAPONS[WEAPON_IDS[me.weapon]].range;
+      if (this.level === "senior" && me.calmT < 0.3 && this.rand() < 0.03) i.dash = true;
+      i.weapon = d < 9 && ammoOf(me, 1) > 0 ? 1 : d > (me.weapon === 2 ? 9 : 13) && ammoOf(me, 2) > 0 ? 2 : 0;
+    } else i.weapon = me.weapon === 2 && ammoOf(me, 2) > 0 && this.lostFor < 4 ? 2 : me.shells > 0 ? 1 : 0;
+    const k = 1 - Math.exp(-L.turn * DT);
+    this.yaw += angleDiff(wantYaw, this.yaw) * k;
+    this.pitch += (wantPitch - this.pitch) * k;
+    i.yaw = this.yaw;
+    i.pitch = this.pitch;
+    const c = Math.cos(i.yaw), n = Math.sin(i.yaw), len = Math.max(1, Math.hypot(dirX, dirZ));
+    i.mf = (dirX * c + dirZ * n) / len;
+    i.ms = (-dirX * n + dirZ * c) / len;
+
+    // Preso em um canto: pula e refaz a rota.
+    this.stillFor = (dirX || dirZ) && Math.hypot(me.x - this.was.x, me.z - this.was.z) < 0.02 ? this.stillFor + DT : 0;
+    this.was = { x: me.x, y: me.y, z: me.z };
+    if (this.stillFor > 0.4) { i.jump = true; this.side = -this.side; }
+    if (this.stillFor > 1) { this.route = []; this.goal = null; this.stillFor = 0; }
+    return i;
+  }
+
+  private travel(s: FpsState, me: FpsPlayer, fighting: boolean) {
+    const nav = navOf(s.map);
+    if (!this.goal || s.tick > this.goalAt || Math.hypot(this.goal.x - me.x, this.goal.z - me.z) < 1) {
+      this.goalAt = s.tick + 60 * 8;
+      const open = s.map.pickups.filter((_, i) => s.pickups[i] <= 0), near = (l: typeof open) => l.sort((a, b) => Math.hypot(a.x - me.x, a.z - me.z) - Math.hypot(b.x - me.x, b.z - me.z))[0];
+      const health = me.hp < fpsMaxHp(me.level) * 0.5 ? near(open.filter((p) => p.kind === "health")) : undefined;
+      const gun = this.rand() < 0.75 ? (this.rand() < 0.5 ? near : (l: typeof open) => l[Math.floor(this.rand() * l.length)])(open.filter((p) => (p.kind === "rust" && !me.shells) || (p.kind === "lambda" && !me.rounds && this.rand() < 0.7))) : undefined;
+      const hunt = this.last && this.lostFor < 6 ? this.last : null;
+      this.goal = health ?? (this.rand() < 0.5 ? gun : undefined) ?? (fighting ? null : hunt) ?? gun ?? nav.nodes[Math.floor(this.rand() * nav.nodes.length)];
+      this.planAt = 0;
+    }
+    if (s.tick >= this.planAt && me.ground) {
+      this.planAt = s.tick + 70 + Math.floor(this.rand() * 30);
+      this.route = nav.path(me, this.goal);
+      if (!this.route.length) this.goal = null;
+    }
+  }
+}

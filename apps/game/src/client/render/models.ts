@@ -6,8 +6,8 @@ import {
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { CLASSES, type ClassId, type PickupKind } from "../../shared/content";
 
-type Slot = "paint" | "shade" | "dark" | "glow" | "accent" | "white";
-class Parts {
+export type Slot = "paint" | "shade" | "dark" | "glow" | "accent" | "white";
+export class Parts {
   private geo: Record<Slot, BufferGeometry[]> = { paint: [], shade: [], dark: [], glow: [], accent: [], white: [] };
   add(slot: Slot, g: BufferGeometry, x = 0, y = 0, z = 0, ry = 0) {
     // Extrude não tem índice e Box tem; unir exige que todas sejam iguais.
@@ -230,9 +230,9 @@ export type TankModel = {
   ghost(on: boolean): void;
   dispose(): void;
 };
-const darkMat = new MeshStandardMaterial({ color: "#161b21", roughness: 0.75, metalness: 0.3, flatShading: true });
+export const darkMat = new MeshStandardMaterial({ color: "#161b21", roughness: 0.75, metalness: 0.3, flatShading: true });
 
-const whiteMat = new MeshStandardMaterial({ color: "#b9c4cd", roughness: 0.75, flatShading: true });
+export const whiteMat = new MeshStandardMaterial({ color: "#b9c4cd", roughness: 0.75, flatShading: true });
 
 export function buildTank(cls: ClassId, color: string, level = 1): TankModel {
   const paint = new MeshStandardMaterial({ roughness: 0.42, metalness: 0.35, flatShading: true });

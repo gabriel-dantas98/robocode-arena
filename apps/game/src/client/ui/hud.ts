@@ -1,5 +1,5 @@
 /** HUD da partida. Criado uma vez; só toca no DOM quando um valor muda. */
-import { CLASSES, LEVEL_XP, MAPS, MAX_LEVEL, PICKUPS, RULES, TEAMS, maxAmmo, maxHp, perkOf, versionName, type MapId, type ModeId } from "../../shared/content";
+import { CLASSES, LEVEL_XP, MAPS, MAX_LEVEL, PICKUPS, RULES, TEAMS, maxAmmo, maxHp, versionName, type MapId, type ModeId } from "../../shared/content";
 import { FLAG, type PublicMember, type ScoreRow } from "../../shared/protocol";
 import { inCloud, type Body } from "../../shared/sim";
 import type { ViewTank } from "../render/arena";
@@ -35,7 +35,7 @@ export class Hud {
   private boardOn = false;
   private buffs = el("div", { cls: "buffs" });
   private bannerTimer = 0;
-  private scores: ScoreRow[] = [];
+  scores: ScoreRow[] = [];
   private people = new Map<number, PublicMember>();
   private mode: ModeId = "ffa";
   private killer = "";
@@ -69,7 +69,8 @@ export class Hud {
   setScores(s: ScoreRow[]) { this.scores = s; this.drawBoard(); }
   showBoard(on: boolean) { this.boardOn = on; this.board.hidden = !on; this.drawBoard(); }
 
-  update(f: HudFrame) {
+  /** Relógio, placar, morte e rede: igual em todos os modos. */
+  match(f: Pick<HudFrame, "mode" | "me" | "time" | "overtime" | "goal" | "teamScore" | "respawn" | "ping" | "fps"> & { dead: boolean }) {
     this.set("time", clock(f.time), () => { this.timer.textContent = clock(f.time); });
     this.set("low", f.time <= 30 || f.overtime, () => this.timer.classList.toggle("low", f.time <= 30 || f.overtime));
     this.set("cap", `${f.overtime}${f.goal}`, () => { this.caption.textContent = f.overtime ? "Prorrogação: o próximo ponto vence" : `Meta: ${f.goal}`; });
@@ -81,26 +82,42 @@ export class Hud {
     this.set("r", `${rn}${r}`, () => { this.right.textContent = String(r); (this.right.parentElement as HTMLElement).dataset.name = rn; });
     this.set("mode", f.mode, () => { this.root.dataset.mode = f.mode; });
 
+    this.set("dead", f.dead ? `${Math.ceil(f.respawn)}${this.killer}` : "", () => {
+      this.death.hidden = !f.dead;
+      if (f.dead) this.death.replaceChildren(el("b", {}, this.killer), el("span", {}, `Voltando em ${Math.max(1, Math.ceil(f.respawn))}`));
+    });
+    const net = `${f.fps !== null ? `${f.fps} FPS   ` : ""}${f.ping} ms`;
+    this.set("net", net, () => { this.net.textContent = net; });
+  }
+  /** Vida, versão e barra até a próxima. */
+  life(me: number, level: number, hp: number, full: number) {
+    this.set("hp", `${hp}/${full}`, () => {
+      this.hpFill.style.width = `${(hp / full) * 100}%`;
+      this.hpText.textContent = String(hp);
+      this.hpFill.parentElement!.classList.toggle("low", hp < full * 0.35);
+    });
+    const xp = this.scores.find((s) => s[0] === me)?.[6] ?? 0, version = this.versionOf(me, level), from = level > 1 ? LEVEL_XP[level - 2] : 0, to = LEVEL_XP[level - 1];
+    this.set("xp", `${version}:${xp}`, () => {
+      if (this.version.textContent !== version) {
+        this.version.textContent = version;
+        this.version.getAnimations().forEach((a) => a.cancel());
+        this.version.animate([{ transform: "scale(1.45)" }, { transform: "none" }], { duration: 350, easing: "ease-out" });
+      }
+      this.version.classList.toggle("max", level >= MAX_LEVEL);
+      this.xp.style.width = `${to ? Math.min(1, (xp - from) / (to - from)) * 100 : 100}%`;
+    });
+  }
+  label(name: string, accent: string) { this.set("cls", name, () => { this.cls.textContent = name; this.root.style.setProperty("--accent", accent); }); }
+
+  update(f: HudFrame) {
+    this.match({ ...f, dead: !!f.body && !f.body.alive });
     const b = f.body;
     if (b) {
-      const c = CLASSES[b.cls], full = maxHp(b);
-      this.set("cls", b.cls, () => { this.cls.textContent = c.name; this.ability.label.textContent = c.super.name; this.root.style.setProperty("--accent", c.accent); });
-      this.set("hp", `${f.hp}/${full}`, () => {
-        this.hpFill.style.width = `${(f.hp / full) * 100}%`;
-        this.hpText.textContent = String(f.hp);
-        this.hpFill.parentElement!.classList.toggle("low", f.hp < full * 0.35);
-      });
+      const c = CLASSES[b.cls];
+      this.life(f.me, b.level, f.hp, maxHp(b));
+      this.label(c.name, c.accent);
+      this.set("super", b.cls, () => { this.ability.label.textContent = c.super.name; });
       this.set("sh", f.shield, () => { this.shieldFill.style.width = `${Math.min(1, f.shield / RULES.firewall) * 100}%`; });
-      const own = this.scores.find((s) => s[0] === f.me), xp = own?.[6] ?? 0, version = this.versionOf(f.me, b.level), from = b.level > 1 ? LEVEL_XP[b.level - 2] : 0, to = LEVEL_XP[b.level - 1];
-      this.set("xp", `${version}:${xp}`, () => {
-        if (this.version.textContent !== version) {
-          this.version.textContent = version;
-          this.version.getAnimations().forEach((a) => a.cancel());
-          this.version.animate([{ transform: "scale(1.45)" }, { transform: "none" }], { duration: 350, easing: "ease-out" });
-        }
-        this.version.classList.toggle("max", b.level >= MAX_LEVEL);
-        this.xp.style.width = `${to ? Math.min(1, (xp - from) / (to - from)) * 100 : 100}%`;
-      });
       const slots = maxAmmo(b.level);
       this.set("slots", slots, () => this.ammo.replaceChildren(...Array.from({ length: slots }, () => el("i", {}, el("b")))));
       this.set("ammo", Math.round(b.ammo * 25), () => [...this.ammo.children].forEach((x, i) => {
@@ -131,14 +148,7 @@ export class Hud {
       const reload = b.alive && b.ammo < 1 ? b.ammo : 1;
       this.cursor.style.setProperty("--p", String(Math.max(0, reload)));
     }
-    const dead = !!b && !b.alive;
-    this.set("dead", dead ? `${Math.ceil(f.respawn)}${this.killer}` : "", () => {
-      this.death.hidden = !dead;
-      if (dead) this.death.replaceChildren(el("b", {}, this.killer), el("span", {}, `Voltando em ${Math.max(1, Math.ceil(f.respawn))}`));
-    });
     this.cursor.style.transform = `translate(${f.cursor.x}px, ${f.cursor.y}px)`;
-    const net = `${f.fps !== null ? `${f.fps} FPS   ` : ""}${f.ping} ms`;
-    this.set("net", net, () => { this.net.textContent = net; });
     this.drawTags(f);
     this.drawMap(f);
   }
@@ -198,12 +208,12 @@ export class Hud {
     }
   }
 
-  kill(id: number, by: number, as: number[], me: number) {
+  kill(id: number, by: number, as: number[], me: number, how = "") {
     const name = (n: number) => {
       const p = this.people.get(n);
       return el("b", { style: `color:${this.mode === "teams" && p ? TEAMS[p.team].color : (p?.color ?? "#fff")}` }, p?.name ?? "?");
     };
-    const li = !this.people.has(by) ? el("li", {}, name(id), " caiu") : el("li", { cls: by === me ? "mine" : id === me ? "lost" : "" }, name(by), " eliminou ", name(id));
+    const li = !this.people.has(by) ? el("li", {}, name(id), " caiu") : el("li", { cls: by === me ? "mine" : id === me ? "lost" : "" }, name(by), " eliminou ", name(id), how);
     this.feed.prepend(li);
     while (this.feed.children.length > 5) this.feed.lastElementChild!.remove();
     setTimeout(() => li.remove(), 6000);
@@ -218,11 +228,11 @@ export class Hud {
     setTimeout(() => p.remove(), cls ? 3200 : 1500);
   }
   /** O placar só vem quando muda; até chegar o da versão nova, vale `x.0.0`. */
-  private versionOf(id: number, level: number) {
+  versionOf(id: number, level: number) {
     const s = this.scores.find((r) => r[0] === id);
     return s && s[5] === level ? versionName(level, s[7], s[8]) : versionName(level);
   }
-  levelUp(cls: Body["cls"], level: number) { this.pop(`${CLASSES[cls].name} ${versionName(level)}`, `Breaking change: ${perkOf(cls, level)}`, "up"); }
+  levelUp(name: string, level: number, perk: string) { this.pop(`${name} ${versionName(level)}`, `Breaking change: ${perk}`, "up"); }
   damage(a: number) {
     const d = el("i", { style: `--a:${a + Math.PI}rad` });
     this.hurt.append(d);

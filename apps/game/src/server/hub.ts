@@ -65,10 +65,10 @@ export function createHub(o: HubOptions) {
       if (room.full) return conn.send({ t: "err", code: "full" });
     } else {
       if (msg.do === "quick")
-        for (const r of rooms.values()) if (r.cfg.pub && !r.full && r.humans > (room?.humans ?? 0)) room = r;
+        for (const r of rooms.values()) if (r.cfg.pub && (r.cfg.mode === "fps") === (msg.mode === "fps") && !r.full && r.humans > (room?.humans ?? 0)) room = r;
       if (!room) {
         const solo = msg.do === "train";
-        room = create({ mode: "ffa", fill: solo ? 6 : 8, level: msg.level ?? "mid", pub: msg.do === "quick", map: "random" });
+        room = create({ mode: msg.mode ?? "ffa", fill: solo ? 6 : 8, level: msg.level ?? "mid", pub: msg.do === "quick", map: "random" });
         fresh = msg.do !== "create";
       }
       if (!room) return conn.send({ t: "err", code: "limit" });

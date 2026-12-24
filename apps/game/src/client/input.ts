@@ -19,7 +19,39 @@ export class Controls {
   /** Toques rápidos não podem se perder entre dois ticks. */
   private taps = { dash: false, ability: false, fire: false };
 
-  constructor(target: HTMLElement) {
+  /** Modo em primeira pessoa: o mouse gira a câmera em vez de apontar no chão. */
+  fps = false;
+  look = { yaw: 0, pitch: 0 };
+  /** Radianos por pixel. */
+  sens = 0.0022;
+  onWeapon = (_w: { slot?: number; by?: number }) => {};
+  private locked = false;
+  /** Pedido ou início da captura: nesse instante o navegador manda um salto falso, que é ignorado. */
+  private lockedAt = 0;
+  private jump = false;
+
+  /** Captura o mouse. O navegador só aceita logo depois de um clique ou tecla. */
+  lock() {
+    if (!this.fps || document.pointerLockElement === this.target) return;
+    this.lockedAt = performance.now();
+    try { void Promise.resolve(this.target.requestPointerLock()).catch(() => {}); } catch { /* sem suporte: o mouse segue funcionando solto */ }
+  }
+  unlock() { if (document.pointerLockElement) document.exitPointerLock(); }
+  get free() { return this.fps && this.device === "keys" && !this.locked; }
+  private turn(dx: number, dy: number) {
+    this.look.yaw = Math.atan2(Math.sin(this.look.yaw + dx), Math.cos(this.look.yaw + dx));
+    this.look.pitch = Math.max(-1.5, Math.min(1.5, this.look.pitch - dy));
+  }
+
+  constructor(private readonly target: HTMLElement) {
+    document.addEventListener("pointerlockchange", () => {
+      const was = this.locked;
+      this.locked = document.pointerLockElement === target;
+      this.lockedAt = performance.now();
+      // Esc com o mouse capturado não chega como tecla: soltar a captura é o pedido de pausa.
+      if (was && !this.locked && this.active && this.fps) this.onPause();
+    });
+    target.addEventListener("wheel", (e) => { if (this.active && this.fps) this.onWeapon({ by: Math.sign(e.deltaY) }); }, { passive: true });
     window.addEventListener("keydown", (e) => {
       if (e.target instanceof HTMLInputElement) return;
       this.device = "keys";
@@ -28,7 +60,12 @@ export class Controls {
       if (e.code === "Tab") { e.preventDefault(); if (!e.repeat) this.onScore(true); return; }
       if (e.code === "Space" || e.code.startsWith("Arrow")) e.preventDefault();
       if (e.ctrlKey || e.metaKey || e.altKey) return;
-      if (!e.repeat) { if (e.code === "Space") this.taps.dash = true; if (e.code === "KeyE") this.taps.ability = true; }
+      if (!e.repeat && this.fps) {
+        if (e.code === "Space") this.jump = true;
+        if (e.code.startsWith("Shift")) this.taps.dash = true;
+        if (/^Digit[1-3]$/.test(e.code)) this.onWeapon({ slot: +e.code[5] - 1 });
+        if (e.code === "KeyQ") this.onWeapon({ by: 1 });
+      } else if (!e.repeat) { if (e.code === "Space") this.taps.dash = true; if (e.code === "KeyE") this.taps.ability = true; }
       this.keys.add(e.code);
     });
     window.addEventListener("keyup", (e) => { this.keys.delete(e.code); if (e.code === "Tab") this.onScore(false); });
@@ -36,10 +73,12 @@ export class Controls {
       this.mouse.x = (e.clientX / innerWidth) * 2 - 1;
       this.mouse.y = 1 - (e.clientY / innerHeight) * 2;
       if (e.movementX || e.movementY) this.device = "keys";
+      if (this.active && this.fps && e.pointerType === "mouse" && e.timeStamp - this.lockedAt > 150 && Math.hypot(e.movementX, e.movementY) < 500) this.turn(e.movementX * this.sens, e.movementY * this.sens);
     });
     target.addEventListener("pointerdown", (e) => {
       if (!this.active) return;
       this.device = "keys";
+      this.lock();
       this.buttons.add(e.button);
       if (e.button === 0) this.taps.fire = true;
       if (e.button === 2) this.taps.ability = true;
@@ -49,6 +88,7 @@ export class Controls {
     window.addEventListener("blur", () => this.release());
   }
   release() {
+    this.jump = false;
     this.keys.clear();
     this.buttons.clear();
     this.taps = { dash: false, ability: false, fire: false };
@@ -66,13 +106,39 @@ export class Controls {
     this.held = down;
     this.pad = { mx: axis(g.axes[0]), mz: axis(g.axes[1]), ax: axis(g.axes[2]), az: axis(g.axes[3]), pressed, down };
     if (down.size || this.pad.mx || this.pad.mz || this.pad.ax || this.pad.az) this.device = "pad";
+    if (this.active && this.fps) {
+      if (pressed.has(0)) this.jump = true;
+      if (pressed.has(1) || pressed.has(4)) this.taps.dash = true;
+      if (pressed.has(3) || pressed.has(5)) this.onWeapon({ by: 1 });
+    }
     if (this.active) {
-      if (pressed.has(0)) this.taps.dash = true;
+      if (pressed.has(0) && !this.fps) this.taps.dash = true;
       if (pressed.has(4)) this.taps.ability = true;
       if (pressed.has(8)) this.onScore(true);
       else if (had.has(8) && !down.has(8)) this.onScore(false);
     }
     return this.pad;
+  }
+
+  /** Gira a câmera com o analógico direito. */
+  steer(dt: number, scale: number) {
+    const p = this.pad;
+    if (!p || !this.active || !this.fps) return;
+    const curve = (v: number) => v * Math.abs(v);
+    this.turn(curve(p.ax) * dt * 3.6 * scale, curve(p.az) * dt * 2.4 * scale);
+  }
+  get zoom() { return this.active && this.fps && (this.buttons.has(2) || !!this.pad?.down.has(6)); }
+  sampleFps() {
+    const k = (...c: string[]) => c.some((x) => this.keys.has(x)), p = this.device === "pad" ? this.pad : null, t = this.taps, jump = this.jump;
+    let mf = +k("KeyW", "ArrowUp") - +k("KeyS", "ArrowDown"), ms = +k("KeyD", "ArrowRight") - +k("KeyA", "ArrowLeft");
+    if (p && (p.mx || p.mz)) { mf = -p.mz; ms = p.mx; }
+    this.taps = { dash: false, ability: false, fire: false };
+    this.jump = false;
+    if (!this.active) return { mf: 0, ms: 0, fire: false, jump: false, dash: false };
+    return {
+      mf, ms, fire: this.buttons.has(0) || t.fire || !!p?.down.has(7),
+      jump: jump || k("Space") || !!p?.down.has(0), dash: t.dash,
+    };
   }
 
   /** Estado do tick. `aim` converte o mouse em ângulo e distância no mundo. */

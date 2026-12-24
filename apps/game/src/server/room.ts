@@ -8,12 +8,18 @@ import {
   type ClientMsg, type EndMsg, type Phase, type Profile, type PublicMember, type ResultRow, type RoomConfig,
   type ServerMsg, type SharedSnap, type SnapMsg,
 } from "../shared/protocol";
+import { FPS } from "../shared/fps/content";
+import { idleFps, type FpsInput } from "../shared/fps/sim";
+import { FpsMatch } from "./fps";
 import { addTank, createState, idleInput, removeTank, step, type Input, type SimEvent, type State, type Tank } from "../shared/sim";
 
 export type Conn = { send(msg: ServerMsg): void; raw(json: string): void; buffered(): number; close(): void };
+export type Feed<I> = { queue: I[]; last: I; ack: number };
 export type Member = Profile & {
   id: number; token: string; team: number; ready: boolean; conn: Conn | null;
   queue: Input[]; last: Input; ack: number;
+  /** Entradas do modo em primeira pessoa. */
+  fps: Feed<FpsInput>;
   /** Relógio da sala em que caiu. */
   offAt: number;
   events: [number, SimEvent][];
@@ -30,6 +36,8 @@ export class Room {
   members = new Map<number, Member>();
   bots = new Map<number, BotEntry>();
   state: State | null = null;
+  /** Partida em primeira pessoa, quando é esse o modo. */
+  fps: FpsMatch | null = null;
   private arena: MapId = "datacenter";
   private stand = new Map<number, Bot>();
   private nextId = 1;
@@ -47,7 +55,8 @@ export class Room {
   ) {}
 
   get humans() { let n = 0; for (const m of this.members.values()) if (m.conn) n++; return n; }
-  get full() { return this.members.size >= MAX_TANKS; }
+  get full() { return this.members.size >= this.seats; }
+  private get seats() { return this.cfg.mode === "fps" ? FPS.players : MAX_TANKS; }
   get dead() { return this.emptyFor > EMPTY_TTL; }
 
   // ───────────── entrada e saída ─────────────
@@ -55,9 +64,10 @@ export class Room {
   join(p: Profile, conn: Conn): Member {
     const m: Member = {
       ...p, id: this.nextId++, token: crypto.randomUUID(), team: this.smallTeam(), ready: false, conn,
-      queue: [], last: idleInput(), ack: 0, offAt: 0, events: [], scores: "",
+      queue: [], last: idleInput(), ack: 0, offAt: 0, events: [], scores: "", fps: { queue: [], last: idleFps(), ack: 0 },
     };
-    if (this.state && !this.state.over) this.enterMatch(m);
+    if (this.fps && !this.fps.over) this.fps.enter(m.id, this.bots);
+    else if (this.state && !this.state.over) this.enterMatch(m);
     this.members.set(m.id, m);
     if (!this.members.has(this.owner)) this.owner = m.id;
     this.welcome(m);
@@ -71,6 +81,8 @@ export class Room {
       m.queue = [];
       m.ack = 0;
       m.last = idleInput(m.last.aim);
+      m.fps = { queue: [], last: idleFps(m.fps.last.yaw), ack: 0 };
+      this.fps?.back(m.id);
       m.events = [];
       m.scores = "";
       this.stand.delete(m.id);
@@ -91,6 +103,8 @@ export class Room {
     m.offAt = this.clock;
     m.queue = [];
     m.last = idleInput(m.last.aim);
+    m.fps.queue = [];
+    m.fps.last = idleFps(m.fps.last.yaw);
     this.dirty = true;
   }
   leave(m: Member) {
@@ -98,7 +112,10 @@ export class Room {
     m.conn = null;
     this.stand.delete(m.id);
     const s = this.state;
-    if (s && !s.over) {
+    if (this.fps && !this.fps.over) {
+      if (this.fps.size <= this.target()) this.addBot(0, m.id);
+      else this.fps.leave(m.id);
+    } else if (s && !s.over) {
       // Um bot herda o tanque enquanto a sala precisar completar vagas.
       if (s.tanks.length <= this.target()) this.addBot(m.team, m.id);
       else removeTank(s, m.id);
@@ -144,7 +161,7 @@ export class Room {
     });
   }
   /** Total de tanques desejado, contando humanos; uma partida precisa de dois. */
-  private target() { return Math.max(2, this.cfg.fill); }
+  private target() { return Math.min(this.seats, Math.max(2, this.cfg.fill)); }
 
   // ───────────── mensagens ─────────────
 
@@ -156,10 +173,14 @@ export class Room {
         if (this.phase !== "match") return;
         for (const i of msg.i) if (i.seq > (m.queue.at(-1)?.seq ?? m.ack)) m.queue.push(i);
         return;
+      case "fi":
+        if (this.phase !== "match" || !this.fps) return;
+        for (const i of msg.i) if (i.seq > (m.fps.queue.at(-1)?.seq ?? m.fps.ack)) m.fps.queue.push(i);
+        return;
       case "me": Object.assign(m, msg.me); break;
       case "team": if (!idle || this.cfg.mode !== "teams") return; m.team = msg.team; break;
       case "ready": m.ready = msg.on; break;
-      case "cfg": if (!boss || !idle) return; Object.assign(this.cfg, msg.cfg); break;
+      case "cfg": if (!boss || !idle || (msg.cfg.mode === "fps" && this.members.size > FPS.players)) return; Object.assign(this.cfg, msg.cfg); break;
       case "start": if (boss && idle) this.start(); return;
       case "abort": if (boss && (this.phase === "match" || this.phase === "countdown")) this.toLobby(); return;
       case "ping": m.conn?.send({ t: "pong", c: msg.c }); return;
@@ -174,8 +195,24 @@ export class Room {
     // O sorteio não repete o mapa anterior.
     const pool = MAP_IDS.filter((m) => m !== this.arena);
     this.arena = this.cfg.map === "random" ? pool[Math.floor(Math.random() * pool.length)] : this.cfg.map;
+    this.state = null;
+    this.fps = null;
+    const seed = (Math.random() * 2 ** 32) >>> 0;
+    if (this.cfg.mode === "fps") {
+      while (this.members.size + this.bots.size < this.target()) this.addBot(0);
+      this.fps = new FpsMatch([...this.members.keys(), ...this.bots.keys()], { seed, duration: this.opts.matchSeconds, level: this.cfg.level });
+      for (const m of this.members.values()) { m.fps = { queue: [], last: idleFps(), ack: 0 }; m.ready = false; }
+    } else this.startTanks(seed);
+    this.phase = "countdown";
+    this.timer = this.opts.countdown;
+    this.lastCount = -1;
+    this.broadcastRoom();
+    if (this.fps) this.fps.send(this.members.values());
+    else this.sendSnapshots();
+  }
+  private startTanks(seed: number) {
     const s = createState({
-      map: this.arena, mode: this.cfg.mode, seed: (Math.random() * 2 ** 32) >>> 0, duration: this.opts.matchSeconds,
+      map: this.arena, mode: this.cfg.mode, seed, duration: this.opts.matchSeconds,
     });
     while (this.members.size + this.bots.size < this.target()) this.addBot(this.smallTeam());
     this.balance();
@@ -185,11 +222,6 @@ export class Room {
     for (const m of this.members.values()) {
       m.queue = []; m.ack = 0; m.last = idleInput(); m.events = []; m.scores = ""; m.ready = false;
     }
-    this.phase = "countdown";
-    this.timer = this.opts.countdown;
-    this.lastCount = -1;
-    this.broadcastRoom();
-    this.sendSnapshots();
   }
   /** Times com diferença de mais de um jogador são equilibrados, movendo quem entrou por último. */
   private balance() {
@@ -204,6 +236,7 @@ export class Room {
   private toLobby() {
     this.phase = "lobby";
     this.state = null;
+    this.fps = null;
     this.bots.clear();
     this.stand.clear();
     this.broadcastRoom();
@@ -223,7 +256,10 @@ export class Room {
       const left = Math.ceil(this.timer);
       if (left !== this.lastCount && left > 0) { this.lastCount = left; this.broadcast({ t: "count", left }); }
       if (this.timer <= 0) { this.phase = "match"; this.broadcast({ t: "count", left: 0 }); this.dirty = true; }
-    } else if (this.phase === "match") this.play(this.state!);
+    } else if (this.phase === "match") {
+      if (this.fps) this.playFps(this.fps);
+      else this.play(this.state!);
+    }
     else if (this.phase === "result") {
       this.timer -= DT;
       if (this.timer <= 0) this.toLobby();
@@ -231,6 +267,18 @@ export class Room {
     if (this.dirty) this.broadcastRoom();
   }
 
+  private playFps(g: FpsMatch) {
+    g.step(this.members.values(), (m) => this.clock - m.offAt > OFF_TO_BOT);
+    if (g.over || this.ticks % 2 === 0) g.send(this.members.values());
+    if (!g.over) return;
+    this.phase = "result";
+    this.timer = RESULT_TIME;
+    this.broadcast(g.results(new Map<number, Profile & { bot: boolean }>([
+      ...[...this.members.values()].map((m) => [m.id, { name: m.name, color: m.color, cls: m.cls, bot: false }] as const),
+      ...[...this.bots.values()].map((b) => [b.id, { name: b.name, color: b.color, cls: b.cls, bot: true }] as const),
+    ])));
+    this.dirty = true;
+  }
   private play(s: State) {
     const inputs = new Map<number, Input>();
     for (const t of s.tanks) {
@@ -319,12 +367,13 @@ export class Room {
 }
 
 /** Consome uma entrada por tick; sem novidade, repete a última. */
-export function nextInput(m: Pick<Member, "queue" | "last" | "ack">): Input {
+type Taps = Partial<Record<"dash" | "ability" | "fire" | "jump", boolean>> & { seq: number };
+export function nextInput<I extends Taps>(m: Feed<I>): I {
   if (m.queue.length > MAX_QUEUE) {
     // Atrasou demais: descarta o excesso, mas não perde toques de botão.
     const cut = m.queue.splice(0, m.queue.length - KEEP_QUEUE);
     const head = m.queue[0];
-    for (const c of cut) { head.dash ||= c.dash; head.ability ||= c.ability; head.fire ||= c.fire; }
+    for (const c of cut) for (const k of ["dash", "ability", "fire", "jump"] as const) if (c[k]) head[k] = true as I[typeof k];
   }
   const i = m.queue.shift();
   if (i) { m.last = i; m.ack = i.seq; }

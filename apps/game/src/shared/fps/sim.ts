@@ -1,0 +1,348 @@
+/** Simulação em primeira pessoa. O movimento e os tiros são os mesmos no navegador e no servidor. */
+import { DT, LEVEL_XP, MAX_LEVEL, MODES } from "../content";
+import { CLUSTER, FPS, WEAPON_IDS, WEAPONS, type FpsMap, type Solid } from "./content";
+
+export type FpsInput = {
+  seq: number;
+  /** Frente e lado, no referencial de quem joga. */
+  mf: number; ms: number; yaw: number; pitch: number;
+  fire: boolean; jump: boolean; dash: boolean;
+  /** Arma pedida: índice em `WEAPON_IDS`. */ weapon: number;
+  /** Tick do servidor que estava na tela; é nele que o tiro é conferido. */ view: number;
+};
+export const idleFps = (yaw = 0): FpsInput => ({ seq: 0, mf: 0, ms: 0, yaw, pitch: 0, fire: false, jump: false, dash: false, weapon: 0, view: 0 });
+
+/** Tudo o que o navegador prevê. */
+export type FpsBody = {
+  alive: boolean; level: number;
+  x: number; y: number; z: number; vx: number; vy: number; vz: number; yaw: number; pitch: number;
+  ground: boolean; dashT: number; dashCd: number; dashX: number; dashZ: number;
+  weapon: number; switchT: number; cd: number; charge: number; warmT: number; shells: number; rounds: number; protT: number;
+  /** Tiros dados: semeia a dispersão, igual nos dois lados. */ shotN: number;
+};
+export type FpsPlayer = FpsBody & {
+  id: number; hp: number; respawnT: number; calmT: number; bornAt: number;
+  score: number; kills: number; deaths: number; assists: number; dealt: number; streak: number; bestStreak: number; shots: number; hits: number;
+  xp: number; minor: number; patch: number; hurtBy: { id: number; tick: number }[];
+  /** Posições recentes, da mais velha à mais nova. */ past: { k: number; x: number; y: number; z: number }[];
+};
+export type FpsEvent =
+  | { k: "shot"; id: number; n: number; w: number; x: number; y: number; z: number; yaw: number; pitch: number }
+  | { k: "hit"; id: number; by: number; d: number; head: boolean; x: number; y: number; z: number }
+  | { k: "kill"; id: number; by: number; as: number[]; w: number; head: boolean; x: number; y: number; z: number }
+  | { k: "spawn"; id: number }
+  | { k: "pickup"; id: number; i: number }
+  | { k: "dash"; id: number; x: number; y: number; z: number }
+  | { k: "pad"; id: number; x: number; y: number; z: number }
+  | { k: "level"; id: number; level: number }
+  | { k: "overtime" };
+export type FpsState = {
+  map: FpsMap; tick: number; time: number; goal: number; overtime: boolean; over: boolean; winner: number;
+  players: FpsPlayer[]; /** Segundos até voltar; 0 é disponível. */ pickups: number[]; events: FpsEvent[]; rng: number;
+};
+
+export function createFps(o: { seed: number; duration?: number; goal?: number }): FpsState {
+  return {
+    map: CLUSTER, tick: 0, time: o.duration ?? MODES.fps.duration, goal: o.goal ?? MODES.fps.goal, overtime: false, over: false, winner: -1,
+    players: [], pickups: CLUSTER.pickups.map(() => 0), events: [], rng: o.seed >>> 0,
+  };
+}
+const mix = (n: number) => {
+  let t = (n + 0x6d2b79f5) | 0;
+  t = Math.imul(t ^ (t >>> 15), t | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+};
+const random = (s: FpsState) => mix((s.rng = (s.rng + 0x6d2b79f5) >>> 0));
+
+export const fpsMaxHp = (level: number) => FPS.hp + FPS.hpPerLevel * (level - 1);
+export const dashTime = (level: number) => (level >= 3 ? 1.5 : FPS.dashCooldown);
+
+// ───────────────────────── colisão ─────────────────────────
+
+type Pos = { x: number; y: number; z: number };
+const EPS = 1e-3;
+const touches = (s: Solid, p: Pos) =>
+  p.x + FPS.half > s.x0 && p.x - FPS.half < s.x1 && p.z + FPS.half > s.z0 && p.z - FPS.half < s.z1 && p.y + FPS.height > s.y0 && p.y < s.y1;
+export const stuck = (m: FpsMap, p: Pos) => p.y < 0 || m.solids.some((s) => touches(s, p));
+
+/** Anda em um eixo e encosta no que estiver no caminho. */
+function slide(m: FpsMap, p: Pos, axis: "x" | "y" | "z", d: number): boolean {
+  if (!d) return false;
+  p[axis] += d;
+  let hit = false;
+  for (const s of m.solids) {
+    if (!touches(s, p)) continue;
+    hit = true;
+    if (axis === "y") p.y = d > 0 ? s.y0 - FPS.height - EPS : s.y1;
+    else p[axis] = d > 0 ? s[`${axis}0`] - FPS.half - EPS : s[`${axis}1`] + FPS.half + EPS;
+  }
+  if (axis === "y" && p.y <= 0 && d < 0) { p.y = 0; hit = true; }
+  return hit;
+}
+function walk(m: FpsMap, b: FpsBody, dx: number, dz: number) {
+  const from = { x: b.x, y: b.y, z: b.z };
+  const hx = slide(m, b, "x", dx), hz = slide(m, b, "z", dz);
+  if ((hx || hz) && b.ground) {
+    // Degrau: tenta o mesmo passo mais alto e fica com ele se avançar mais.
+    const up = { ...from };
+    if (!slide(m, up, "y", FPS.step)) {
+      const ux = slide(m, up, "x", dx), uz = slide(m, up, "z", dz);
+      slide(m, up, "y", -FPS.step);
+      if (Math.abs(up.x - from.x) + Math.abs(up.z - from.z) > Math.abs(b.x - from.x) + Math.abs(b.z - from.z) + EPS) {
+        b.x = up.x; b.y = up.y; b.z = up.z;
+        if (ux) b.vx = 0;
+        if (uz) b.vz = 0;
+        return;
+      }
+    }
+  }
+  if (hx) b.vx = 0;
+  if (hz) b.vz = 0;
+}
+
+// ───────────────────────── movimento e gatilho ─────────────────────────
+
+export type FpsActs = { shot: boolean; dash: boolean; pad: boolean; jump: boolean };
+const cool = (v: number) => (v > DT * 1.001 ? v - DT : 0);
+export const ammoOf = (b: Pick<FpsBody, "shells" | "rounds">, w: number) => (w === 0 ? Infinity : w === 1 ? b.shells : b.rounds);
+
+export function control(m: FpsMap, b: FpsBody, i: FpsInput): FpsActs {
+  const acts: FpsActs = { shot: false, dash: false, pad: false, jump: false };
+  if (!b.alive) return acts;
+  for (const k of ["dashCd", "switchT", "cd", "warmT", "protT"] as const) b[k] = cool(b[k]);
+  b.yaw = i.yaw;
+  b.pitch = i.pitch;
+
+  let { mf, ms } = i;
+  const len = Math.hypot(mf, ms);
+  if (len > 1) { mf /= len; ms /= len; }
+  const c = Math.cos(i.yaw), s = Math.sin(i.yaw);
+  const wx = c * mf - s * ms, wz = s * mf + c * ms;
+  if (i.dash && b.dashCd <= 0 && b.dashT <= 0) {
+    b.dashX = len > 0.05 ? wx / Math.hypot(wx, wz) : c;
+    b.dashZ = len > 0.05 ? wz / Math.hypot(wx, wz) : s;
+    b.dashT = FPS.dashTime;
+    b.dashCd = dashTime(b.level);
+    acts.dash = true;
+  }
+  if (b.dashT > 0) {
+    b.dashT = cool(b.dashT);
+    const v = b.dashT > 0 ? FPS.dashSpeed : FPS.speed;
+    b.vx = b.dashX * v; b.vz = b.dashZ * v;
+    b.vy = Math.max(0, b.vy);
+  } else {
+    const k = Math.min(1, (b.ground ? FPS.accel : FPS.airAccel) * DT);
+    b.vx += (wx * FPS.speed - b.vx) * k;
+    b.vz += (wz * FPS.speed - b.vz) * k;
+  }
+  if (i.jump && b.ground) { b.vy = FPS.jump; b.ground = false; acts.jump = true; }
+  if (b.ground) for (const p of m.pads) if (b.y < 0.1 && Math.hypot(p.x - b.x, p.z - b.z) < 0.9) { b.vy = FPS.padSpeed; b.ground = false; acts.pad = true; }
+
+  walk(m, b, b.vx * DT, b.vz * DT);
+  if (b.dashT <= 0) b.vy -= FPS.gravity * DT;
+  const was = b.ground, vy = b.vy, y = b.y;
+  b.ground = false;
+  if (slide(m, b, "y", vy * DT)) { b.ground = vy <= 0; b.vy = 0; }
+  else if (was && vy <= 0) {
+    // Descer escada sem perder o chão.
+    const down = { x: b.x, y: b.y, z: b.z };
+    if (slide(m, down, "y", -FPS.step)) { b.y = down.y; b.vy = 0; b.ground = true; }
+    else b.y = y + vy * DT;
+  }
+
+  // Arma: troca, carga da Lambda e disparo.
+  if (i.weapon !== b.weapon && ammoOf(b, i.weapon) > 0) { b.weapon = i.weapon; b.switchT = FPS.switchTime; b.charge = 0; }
+  if (ammoOf(b, b.weapon) <= 0 && b.cd <= 0) { b.weapon = 0; b.switchT = FPS.switchTime; b.charge = 0; }
+  const w = WEAPONS[WEAPON_IDS[b.weapon]];
+  if (b.switchT > 0 || b.cd > 0) return acts;
+  if (!i.fire) { b.charge = 0; return acts; }
+  const wait = b.warmT > 0 ? w.warm : w.cold;
+  if (wait > 0) { b.charge += DT / wait; if (b.charge < 1) return acts; }
+  b.charge = 0;
+  b.cd = w.interval;
+  b.protT = 0;
+  if (b.weapon === 1) b.shells--;
+  if (b.weapon === 2) { b.rounds--; b.warmT = FPS.warmTime; }
+  b.shotN++;
+  acts.shot = true;
+  return acts;
+}
+
+// ───────────────────────── tiros ─────────────────────────
+
+export type Ray = { x: number; y: number; z: number; dx: number; dy: number; dz: number };
+/** Raios de um tiro. A dispersão sai do número do tiro, então navegador e servidor traçam os mesmos. */
+export function raysOf(o: { id: number; n: number; w: number; x: number; y: number; z: number; yaw: number; pitch: number }): Ray[] {
+  const w = WEAPONS[WEAPON_IDS[o.w]];
+  return Array.from({ length: w.pellets }, (_, k) => {
+    const seed = o.id * 7919 + o.n * 104729 + k * 31;
+    const a = mix(seed) * Math.PI * 2, r = Math.sqrt(mix(seed + 7)) * w.spread;
+    const yaw = o.yaw + Math.cos(a) * r, pitch = o.pitch + Math.sin(a) * r, c = Math.cos(pitch);
+    return { x: o.x, y: o.y + FPS.eye, z: o.z, dx: Math.cos(yaw) * c, dy: Math.sin(pitch), dz: Math.sin(yaw) * c };
+  });
+}
+/** Distância até a caixa, ou infinito. */
+function enter(r: Ray, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): number {
+  let near = 0, far = Infinity;
+  for (const [o, d, a, b] of [[r.x, r.dx, x0, x1], [r.y, r.dy, y0, y1], [r.z, r.dz, z0, z1]]) {
+    if (Math.abs(d) < 1e-9) { if (o < a || o > b) return Infinity; continue; }
+    const p = (a - o) / d, q = (b - o) / d;
+    near = Math.max(near, Math.min(p, q));
+    far = Math.min(far, Math.max(p, q));
+    if (near > far) return Infinity;
+  }
+  return near;
+}
+export function castWorld(m: FpsMap, r: Ray, max: number): number {
+  let d = r.dy < 0 ? Math.min(max, -r.y / r.dy) : max;
+  for (const s of m.solids) d = Math.min(d, enter(r, s.x0, s.y0, s.z0, s.x1, s.y1, s.z1));
+  return d;
+}
+export const castBody = (r: Ray, p: Pos) => enter(r, p.x - FPS.hitHalf, p.y, p.z - FPS.hitHalf, p.x + FPS.hitHalf, p.y + FPS.height + 0.05, p.z + FPS.hitHalf);
+export function sees(m: FpsMap, a: Pos, b: Pos): boolean {
+  const y = a.y + FPS.eye, dx = b.x - a.x, dy = b.y + 1.2 - y, dz = b.z - a.z, d = Math.hypot(dx, dy, dz) || 1;
+  return castWorld(m, { x: a.x, y, z: a.z, dx: dx / d, dy: dy / d, dz: dz / d }, d) >= d - 0.01;
+}
+/** Onde o jogador estava no tick pedido, com fração. */
+export function pastOf(p: FpsPlayer, view: number): Pos {
+  const at = Math.max(view, p.bornAt), h = p.past;
+  for (let i = h.length - 1; i > 0; i--) {
+    const a = h[i - 1], b = h[i];
+    if (at >= b.k) return b;
+    if (at >= a.k) { const f = (at - a.k) / (b.k - a.k); return { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f, z: a.z + (b.z - a.z) * f }; }
+  }
+  return h[0] ?? p;
+}
+
+function shoot(s: FpsState, p: FpsPlayer, view: number) {
+  const o = { id: p.id, n: p.shotN, w: p.weapon, x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: p.pitch }, w = WEAPONS[WEAPON_IDS[p.weapon]];
+  s.events.push({ k: "shot", ...o });
+  p.shots++;
+  p.calmT = 0;
+  const at = Math.min(s.tick, Math.max(s.tick - FPS.rewind, view || s.tick));
+  const foes = s.players.filter((t) => t !== p && t.alive).map((t) => ({ t, pos: pastOf(t, at) }));
+  const sum = new Map<FpsPlayer, { d: number; head: boolean; x: number; y: number; z: number }>();
+  for (const r of raysOf(o)) {
+    let best = castWorld(s.map, r, w.range), who: (typeof foes)[number] | null = null;
+    for (const f of foes) { const d = castBody(r, f.pos); if (d < best) { best = d; who = f; } }
+    if (!who) continue;
+    const x = r.x + r.dx * best, y = r.y + r.dy * best, z = r.z + r.dz * best;
+    // A altura no centro do alvo decide se foi na cabeça.
+    const mid = r.y + r.dy * Math.hypot(who.pos.x - r.x, who.pos.z - r.z) / Math.max(0.2, Math.hypot(r.dx, r.dz));
+    const head = mid - who.pos.y >= FPS.headFrom;
+    const hit = sum.get(who.t) ?? { d: 0, head: false, x, y, z };
+    hit.d += w.damage * (1 - (1 - w.falloff) * (best / w.range)) * (head ? w.head : 1) * (1 + FPS.damagePerLevel * (p.level - 1));
+    hit.head ||= head;
+    sum.set(who.t, hit);
+  }
+  if (sum.size) p.hits++;
+  for (const [t, h] of sum) harm(s, t, h.d, p, h);
+}
+function harm(s: FpsState, t: FpsPlayer, amount: number, by: FpsPlayer, h: { head: boolean; x: number; y: number; z: number }) {
+  if (!t.alive || t.protT > 0 || s.over) return;
+  const d = Math.min(t.hp, amount);
+  t.hp -= amount;
+  t.calmT = 0;
+  by.dealt += d;
+  s.events.push({ k: "hit", id: t.id, by: by.id, d: Math.round(amount), head: h.head, x: h.x, y: h.y, z: h.z });
+  t.hurtBy = t.hurtBy.filter((x) => x.id !== by.id);
+  t.hurtBy.push({ id: by.id, tick: s.tick });
+  if (t.hp > 0) return;
+  Object.assign(t, { hp: 0, alive: false, vx: 0, vy: 0, vz: 0, respawnT: FPS.respawn, streak: 0 });
+  t.deaths++;
+  const since = s.tick - FPS.assistWindow / DT;
+  const as = t.hurtBy.filter((x) => x.id !== by.id && x.tick >= since && s.players.some((p) => p.id === x.id)).map((x) => x.id);
+  s.events.push({ k: "kill", id: t.id, by: by.id, as, w: by.weapon, head: h.head, x: t.x, y: t.y, z: t.z });
+  for (const p of s.players) if (as.includes(p.id)) { p.assists++; gain(s, p, FPS.xpAssist, "patch"); }
+  by.kills++; by.score++; by.streak++;
+  by.bestStreak = Math.max(by.bestStreak, by.streak);
+  gain(s, by, FPS.xpKill, "minor");
+}
+function gain(s: FpsState, p: FpsPlayer, xp: number, bump: "minor" | "patch") {
+  p.xp += xp;
+  if (bump === "minor") { p.minor++; p.patch = 0; } else p.patch++;
+  while (p.level < MAX_LEVEL && p.xp >= LEVEL_XP[p.level - 1]) {
+    p.level++;
+    p.minor = p.patch = 0;
+    if (p.alive) p.hp = Math.min(fpsMaxHp(p.level), p.hp + 25);
+    s.events.push({ k: "level", id: p.id, level: p.level });
+  }
+}
+
+// ───────────────────────── partida ─────────────────────────
+
+export function addPlayer(s: FpsState, id: number): FpsPlayer {
+  const p: FpsPlayer = {
+    id, alive: false, level: 1, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0, ground: true, dashT: 0, dashCd: 0, dashX: 0, dashZ: 0,
+    weapon: 0, switchT: 0, cd: 0, charge: 0, warmT: 0, shells: 0, rounds: 0, protT: 0, shotN: 0,
+    hp: 0, respawnT: 0, calmT: 0, bornAt: 0, score: 0, kills: 0, deaths: 0, assists: 0, dealt: 0, streak: 0, bestStreak: 0, shots: 0, hits: 0,
+    xp: 0, minor: 0, patch: 0, hurtBy: [], past: [],
+  };
+  s.players.push(p);
+  spawn(s, p);
+  return p;
+}
+export const removePlayer = (s: FpsState, id: number) => { s.players = s.players.filter((p) => p.id !== id); };
+
+function spawn(s: FpsState, p: FpsPlayer) {
+  // Entre os três pontos mais longe dos outros, sorteia um.
+  const far = s.map.spawns.map((q) => ({
+    q, d: Math.min(60, ...s.players.filter((o) => o !== p && o.alive).map((o) => Math.hypot(o.x - q[0], (o.y - q[1]) * 2, o.z - q[2]))) + random(s),
+  })).sort((a, b) => b.d - a.d);
+  const [x, y, z] = far[Math.floor(random(s) * 3)].q;
+  // Nasce olhando para o lado mais aberto, de preferência rumo ao centro.
+  const view = Array.from({ length: 16 }, (_, k) => {
+    const a = (k / 16) * Math.PI * 2, c = Math.cos(a), n = Math.sin(a);
+    return { a: Math.atan2(n, c), v: castWorld(s.map, { x, y: y + FPS.eye, z, dx: c, dy: 0, dz: n }, 30) - ((c * x + n * z) / Math.hypot(x, z)) * 8 };
+  }).sort((q, r) => r.v - q.v)[0].a;
+  Object.assign(p, {
+    alive: true, x, y, z, vx: 0, vy: 0, vz: 0, ground: true, yaw: view, pitch: 0, hp: fpsMaxHp(p.level), dashT: 0, dashCd: 0,
+    weapon: 0, switchT: 0, cd: 0, charge: 0, warmT: 0, shells: p.level >= 4 ? WEAPONS.rust.ammo : 0, rounds: 0, protT: FPS.protection,
+    respawnT: 0, calmT: 0, bornAt: s.tick, hurtBy: [], past: [{ k: s.tick, x, y, z }],
+  });
+  s.events.push({ k: "spawn", id: p.id });
+}
+function collect(s: FpsState, p: FpsPlayer) {
+  s.map.pickups.forEach((o, i) => {
+    if (s.pickups[i] > 0 || Math.hypot(o.x - p.x, o.z - p.z) > FPS.pickupRadius || Math.abs(o.y - p.y) > 1.2) return;
+    const max = fpsMaxHp(p.level);
+    if (o.kind === "health") { if (p.hp >= max) return; p.hp = Math.min(max, p.hp + FPS.health); s.pickups[i] = FPS.healthRespawn; }
+    else {
+      const key = o.kind === "rust" ? "shells" : "rounds", full = WEAPONS[o.kind].ammo;
+      if (p[key] >= full) return;
+      p[key] = full;
+      s.pickups[i] = FPS.weaponRespawn;
+    }
+    s.events.push({ k: "pickup", id: p.id, i });
+  });
+}
+
+export function stepFps(s: FpsState, inputs: Map<number, FpsInput>) {
+  if (s.over) return;
+  s.tick++;
+  for (let i = 0; i < s.pickups.length; i++) s.pickups[i] = cool(s.pickups[i]);
+  for (const p of s.players) {
+    if (!p.alive) { p.respawnT = cool(p.respawnT); if (p.respawnT <= 0) spawn(s, p); continue; }
+    const i = inputs.get(p.id) ?? idleFps(p.yaw), acts = control(s.map, p, i);
+    if (acts.dash) s.events.push({ k: "dash", id: p.id, x: p.x, y: p.y, z: p.z });
+    if (acts.pad) s.events.push({ k: "pad", id: p.id, x: p.x, y: p.y, z: p.z });
+    if (acts.shot) shoot(s, p, i.view);
+    p.calmT += DT;
+    if (p.calmT > FPS.calm) p.hp = Math.min(fpsMaxHp(p.level), p.hp + FPS.regen * DT);
+    collect(s, p);
+  }
+  for (const p of s.players) if (p.alive) { p.past.push({ k: s.tick, x: p.x, y: p.y, z: p.z }); if (p.past.length > FPS.rewind + 4) p.past.shift(); }
+
+  s.time = Math.max(0, s.time - DT);
+  const [a, b] = [...s.players].sort((x, y) => y.score - x.score);
+  if (!a) return;
+  const ahead = !b || a.score > b.score;
+  if (a.score >= s.goal && ahead) finish(s, a.id);
+  else if (s.time <= 0) {
+    if (ahead) finish(s, a.id);
+    else if (s.overtime) finish(s, -1);
+    else { s.overtime = true; s.time = FPS.overtime; s.events.push({ k: "overtime" }); }
+  } else if (s.overtime && ahead) finish(s, a.id);
+}
+function finish(s: FpsState, winner: number) { s.over = true; s.winner = winner; }

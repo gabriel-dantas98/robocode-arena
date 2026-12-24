@@ -16,7 +16,7 @@ export class Sound {
   private nextAt = 0;
   /** 0 menu, 1 partida, 2 reta final */
   intensity = 0;
-  listener = { x: 0, z: 0 };
+  listener: { x: number; z: number; /** Só em primeira pessoa: para onde se olha. */ yaw?: number } = { x: 0, z: 0 };
 
   /** Precisa ser chamado num gesto do usuário. */
   unlock() {
@@ -83,7 +83,11 @@ export class Sound {
     s.stop(t0 + o.t + 0.02);
   }
   private near(x: number, z: number): Out {
-    const dx = x - this.listener.x, d = Math.hypot(dx, z - this.listener.z);
+    const dx = x - this.listener.x, dz = z - this.listener.z, d = Math.hypot(dx, dz), yaw = this.listener.yaw;
+    if (yaw !== undefined) {
+      const side = d > 0.5 ? (dz * Math.cos(yaw) - dx * Math.sin(yaw)) / d : 0;
+      return { gain: 1 / (1 + (d / 13) ** 2), pan: side * 0.8 };
+    }
     return { gain: 1 / (1 + (d / 11) ** 2), pan: Math.max(-0.8, Math.min(0.8, dx / 22)) };
   }
   private play(at: Out, f: (out: AudioNode) => void) {
@@ -122,6 +126,13 @@ export class Sound {
     });
   }
   frag() { this.play(FULL, (o) => { const t = this.ctx!.currentTime; [76, 83].forEach((n, i) => this.tone({ f: hz(n), t: 0.16, type: "triangle", v: 0.24, at: t + i * 0.07 }, o)); }); }
+  footstep(x: number, z: number, own: boolean) { this.play(own ? { gain: 0.45, pan: 0 } : this.near(x, z), (o) => { this.hiss({ t: 0.06, v: own ? 0.16 : 0.42, f: 700 + Math.random() * 300, to: 180 }, o); this.tone({ f: 120, to: 60, t: 0.06, v: own ? 0.16 : 0.4 }, o); }); }
+  jump(x: number, z: number) { this.play(this.near(x, z), (o) => this.tone({ f: 180, to: 320, t: 0.1, type: "triangle", v: 0.14 }, o)); }
+  pad(x: number, z: number) { this.play(this.near(x, z), (o) => { this.tone({ f: 160, to: 900, t: 0.35, type: "triangle", v: 0.32 }, o); this.hiss({ t: 0.3, v: 0.3, f: 700, to: 4200, type: "bandpass", q: 1.4 }, o); }); }
+  /** Subida enquanto a Lambda carrega. */
+  charge(t: number) { this.play(FULL, (o) => this.tone({ f: 170, to: 760, t, type: "sawtooth", v: 0.1, a: t * 0.7, cut: 1800 }, o)); }
+  head() { this.play(FULL, (o) => { this.tone({ f: 1900, t: 0.09, type: "square", v: 0.08 }, o); this.tone({ f: 2500, t: 0.14, type: "triangle", v: 0.16 }, o); }); }
+  swap() { this.play(FULL, (o) => { this.hiss({ t: 0.05, v: 0.16, f: 2400 }, o); this.tone({ f: 300, to: 420, t: 0.06, type: "square", v: 0.05, cut: 1500 }, o); }); }
   dash(x: number, z: number) { this.play(this.near(x, z), (o) => this.hiss({ t: 0.26, v: 0.4, f: 500, to: 3800, type: "bandpass", q: 1.4 }, o)); }
   super(cls: ClassId, x: number, z: number) {
     this.play(this.near(x, z), (o) => {

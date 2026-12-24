@@ -1,0 +1,90 @@
+/** Regras, armas e mapa do modo em primeira pessoa. Só dados. */
+import type { BotLevel } from "../content";
+
+export type WeaponId = "go" | "rust" | "lambda";
+export type Weapon = {
+  id: WeaponId; name: string; kind: string; accent: string;
+  damage: number; pellets: number; /** Abertura do tiro, em radianos. */ spread: number;
+  range: number; /** Fração do dano que resta no alcance máximo. */ falloff: number;
+  head: number; interval: number;
+  /** Munição por coleta; 0 é infinita. */ ammo: number;
+  /** Segundos segurando o gatilho até disparar: partida a frio e a quente. */ cold: number; warm: number;
+  /** Quanto a arma sobe a cada tiro, só visual. */ kick: number;
+  /** Campo de visão com a mira aproximada. */ zoom: number;
+};
+export const WEAPON_IDS: WeaponId[] = ["go", "rust", "lambda"];
+export const WEAPONS: Record<WeaponId, Weapon> = {
+  go: { id: "go", name: "Go", kind: "Metralhadora", accent: "#5fd4ee", damage: 9, pellets: 1, spread: 0.016, range: 70, falloff: 0.6, head: 1.5, interval: 0.1, ammo: 0, cold: 0, warm: 0, kick: 0.35, zoom: 50 },
+  rust: { id: "rust", name: "Rust", kind: "Escopeta", accent: "#e8713a", damage: 10, pellets: 9, spread: 0.075, range: 24, falloff: 0.15, head: 1.2, interval: 0.8, ammo: 10, cold: 0, warm: 0, kick: 1.4, zoom: 56 },
+  lambda: { id: "lambda", name: "Lambda", kind: "Sniper", accent: "#ff9d2e", damage: 75, pellets: 1, spread: 0, range: 120, falloff: 1, head: 2, interval: 0.7, ammo: 6, cold: 0.7, warm: 0.2, kick: 1.6, zoom: 22 },
+};
+
+export const FPS = {
+  players: 10, hp: 100, hpPerLevel: 10, damagePerLevel: 0.05,
+  half: 0.4, height: 1.75, eye: 1.56, headFrom: 1.32, hitHalf: 0.46,
+  speed: 8.4, accel: 13, airAccel: 3.2, gravity: 25, jump: 8.8, step: 0.55, padSpeed: 17,
+  dashSpeed: 23, dashTime: 0.17, dashCooldown: 2.2, switchTime: 0.25,
+  /** Tempo em que a Lambda continua quente depois de um tiro. */
+  warmTime: 4,
+  respawn: 3, protection: 1.5, calm: 5, regen: 9, assistWindow: 6, health: 50,
+  weaponRespawn: 12, healthRespawn: 15, pickupRadius: 1.1,
+  /** Até onde o servidor volta no tempo para conferir um tiro, em ticks (200 ms). */
+  rewind: 12, overtime: 60, xpKill: 2, xpAssist: 1,
+} as const;
+
+/** Caixa sólida, dos cantos mínimos aos máximos. */
+export type Solid = { x0: number; y0: number; z0: number; x1: number; y1: number; z1: number; mat: "wall" | "deck" | "step" | "rack" | "pod" | "rail" | "core" };
+export type Pad = { x: number; z: number; /** Onde cai quem anda na direção sugerida; usado pelos bots. */ to: [number, number, number] };
+export type FpsPickup = { x: number; y: number; z: number; kind: "rust" | "lambda" | "health" };
+export type FpsMap = { name: string; hw: number; hd: number; solids: Solid[]; pads: Pad[]; pickups: FpsPickup[]; spawns: [number, number, number][]; labels: { text: string; x: number; y: number; z: number; turn: number }[] };
+
+type B = [Solid["mat"], number, number, number, number, number, number];
+const half: B[] = [
+  // Bordas: metade norte e metade oeste; o giro de 180° completa.
+  ["wall", -27, 0, -23, 27, 9, -22], ["wall", -27, 0, -23, -26, 9, 23],
+  // Nó noroeste, com escada para leste.
+  ["deck", -26, 2.6, -22, -14, 3, -12], ["wall", -15, 0, -13, -14, 2.6, -12], ["rack", -25, 0, -20, -24, 2.4, -14],
+  ["step", -14, 0, -21, -13, 2.5, -18], ["step", -13, 0, -21, -12, 2, -18], ["step", -12, 0, -21, -11, 1.5, -18], ["step", -11, 0, -21, -10, 1, -18], ["step", -10, 0, -21, -9, 0.5, -18],
+  ["rail", -26, 3, -12.3, -17, 4, -12], ["rail", -14.3, 3, -17.7, -14, 4, -12], ["pod", -22, 3, -17, -20, 4.2, -15],
+  // Ponte do nó noroeste ao plano de controle.
+  ["deck", -17, 2.6, -12, -14, 3, -2], ["deck", -14, 2.6, -5, -9, 3, -2], ["step", -9, 2.6, -5, -7, 3.5, -2],
+  // Nó nordeste, com escada para o sul.
+  ["deck", 14, 2.6, -22, 26, 3, -12], ["wall", 14, 0, -13, 15, 2.6, -12], ["rack", 17, 0, -21, 22, 2.4, -20],
+  ["step", 23, 0, -12, 26, 2.5, -11], ["step", 23, 0, -11, 26, 2, -10], ["step", 23, 0, -10, 26, 1.5, -9], ["step", 23, 0, -9, 26, 1, -8], ["step", 23, 0, -8, 26, 0.5, -7],
+  ["rail", 14, 3, -12.3, 22.7, 4, -12], ["rail", 14, 3, -22, 14.3, 4, -17], ["pod", 19, 3, -18, 21, 4.2, -16],
+  // Ponte do nó nordeste ao plano de controle.
+  ["deck", 3, 2.6, -17, 14, 3, -14], ["deck", 3, 2.6, -14, 6, 3, -8], ["step", 3, 2.6, -8, 6, 3.5, -6],
+  // Coberturas no chão.
+  ["pod", -12, 0, 8, -10, 2.6, 14], ["pod", -4, 0, 11, 0, 1.2, 13], ["pod", -20, 0, 2, -17, 1.2, 4], ["rack", -22, 0, -8, -21, 3, 0],
+  ["pod", 9, 0, -11, 12, 1.2, -9], ["pod", -7, 0, -11, -5, 1.2, -9], ["pod", 17, 0, -8, 19, 2.2, -5], ["pod", -7, 0, 18, -5, 2.2, 20],
+  // Plano de controle: pilares e coberturas no alto.
+  ["wall", -7, 0, -6, -6, 3.5, -5], ["wall", 6, 0, -6, 7, 3.5, -5], ["pod", -5, 4, 2, -3, 5.1, 4], ["rail", -7, 4, -2, -6.7, 5, 1.7], ["rail", -7, 4, -6, 2.7, 5, -5.7],
+];
+const solid = ([mat, x0, y0, z0, x1, y1, z1]: B): Solid => ({ mat, x0, y0, z0, x1, y1, z1 });
+const spin = (s: Solid): Solid => ({ ...s, x0: -s.x1, x1: -s.x0, z0: -s.z1, z1: -s.z0 });
+const both = <T,>(a: T[], f: (v: T) => T) => a.flatMap((v) => [v, f(v)]);
+const spin3 = ([x, y, z]: [number, number, number]): [number, number, number] => [-x, y, -z];
+
+export const CLUSTER: FpsMap = {
+  name: "Cluster Kubernetes", hw: 26, hd: 22,
+  solids: [
+    ...both(half.map(solid), spin),
+    solid(["deck", -7, 3.5, -6, 7, 4, 6]), solid(["core", -2, 0, -2, 2, 3.5, 2]),
+  ],
+  pads: both<Pad>([{ x: -9.5, z: 3.5, to: [-5.5, 4, 4.9] }, { x: 9.5, z: -13, to: [9.5, 3, -15.5] }], (p) => ({ x: -p.x, z: -p.z, to: spin3(p.to) })),
+  pickups: [
+    { x: 0, y: 4, z: 0, kind: "lambda" },
+    ...both<FpsPickup>([{ x: -20, y: 3, z: -19, kind: "rust" }, { x: 13, y: 0, z: -3.5, kind: "rust" }, { x: -9.5, y: 0, z: -9.5, kind: "health" }, { x: 20, y: 3, z: -14, kind: "health" }], (p) => ({ ...p, x: -p.x, z: -p.z })),
+  ],
+  spawns: both<[number, number, number]>([[-23.5, 0, 5.5], [-24, 3, -14.5], [24.5, 3, -20.5], [0.5, 0, -19.5], [-18.5, 0, -14.5], [-23.5, 0, -4.5]], spin3),
+  labels: both([{ text: "node-1", x: -20, y: 6.4, z: -21.9, turn: 0 }, { text: "node-2", x: 20, y: 6.4, z: -21.9, turn: 0 }], (l) => ({ ...l, text: l.text === "node-1" ? "node-3" : "node-4", x: -l.x, z: -l.z, turn: Math.PI })),
+};
+
+/** O que cada versão entrega. */
+export const FPS_PERKS = ["", "", "Mais 10 de vida e 5% de dano.", "Dash recarrega em 1,5 s.", "Começa cada vida com a escopeta."];
+
+export const FPS_BOTS: Record<BotLevel, { /** Segundos até reagir. */ react: number; /** Erro de mira, em radianos. */ error: number; /** Rapidez do giro. */ turn: number; strafe: number }> = {
+  intern: { react: 0.9, error: 0.2, turn: 3, strafe: 0.35 },
+  mid: { react: 0.55, error: 0.13, turn: 5, strafe: 0.75 },
+  senior: { react: 0.32, error: 0.07, turn: 8, strafe: 1 },
+};

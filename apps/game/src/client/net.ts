@@ -1,9 +1,11 @@
 /** Conexão com o servidor: entrada, reconexão automática e latência. */
 import { encodeInput, PROTOCOL, type ClientMsg, type HelloAction, type Profile, type ServerMsg } from "../shared/protocol";
-import type { BotLevel } from "../shared/content";
+import type { BotLevel, ModeId } from "../shared/content";
+import { encodeFpsInput } from "../shared/fps/protocol";
+import type { FpsInput } from "../shared/fps/sim";
 import type { Input } from "../shared/sim";
 
-type Hello = { do: HelloAction; code?: string; level?: BotLevel };
+type Hello = { do: HelloAction; code?: string; level?: BotLevel; mode?: ModeId };
 export type Lost = "network" | "restart" | "gone" | "error" | "replaced" | "abuse" | "refused";
 type Handlers = { message(m: ServerMsg): void; reconnecting(): void; lost(why: Lost): void };
 
@@ -15,6 +17,7 @@ export class Net {
   private ws: WebSocket | null = null;
   private session: { code: string; token: string } | null = null;
   private outbox: Input[] = [];
+  private outFps: FpsInput[] = [];
   private pinger = 0;
   private lostAt = 0;
   private timer = 0;
@@ -91,5 +94,11 @@ export class Net {
     if (this.outbox.length < 2) return;
     if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify({ t: "in", i: this.outbox.slice(-8).map(encodeInput) }));
     this.outbox = [];
+  }
+  inputFps(i: FpsInput) {
+    this.outFps.push(i);
+    if (this.outFps.length < 2) return;
+    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify({ t: "fi", i: this.outFps.slice(-8).map(encodeFpsInput) }));
+    this.outFps = [];
   }
 }

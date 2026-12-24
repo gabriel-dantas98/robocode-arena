@@ -2,17 +2,20 @@
 import {
   CLASS_IDS, COLORS, isClass, isLevel, isMapChoice, isMode, type BotLevel, type ClassId, type MapChoice, type MapId, type ModeId,
 } from "./content";
+import type { FpsInput } from "./fps/sim";
+import { decodeFpsInput, type FpsSnap } from "./fps/protocol";
 import type { Body, BulletKind, Input, SimEvent, State, Tank } from "./sim";
 
-export const PROTOCOL = 5;
+export const PROTOCOL = 6;
 
 export type Profile = { name: string; color: string; cls: ClassId };
 export type RoomConfig = { mode: ModeId; fill: number; level: BotLevel; pub: boolean; map: MapChoice };
 export type HelloAction = "quick" | "create" | "train" | "join";
 
 export type ClientMsg =
-  | { t: "hello"; v: number; do: HelloAction; code: string; token: string; me: Profile; level?: BotLevel }
+  | { t: "hello"; v: number; do: HelloAction; code: string; token: string; me: Profile; level?: BotLevel; mode?: ModeId }
   | { t: "in"; i: Input[] }
+  | { t: "fi"; i: FpsInput[] }
   | { t: "me"; me: Profile }
   | { t: "team"; team: number }
   | { t: "ready"; on: boolean }
@@ -57,6 +60,7 @@ export type ServerMsg =
   | RoomMsg
   | { t: "count"; left: number }
   | SnapMsg
+  | FpsSnap
   | EndMsg
   | { t: "err"; code: ErrCode }
   | { t: "bye"; why: "error" | "shutdown" | "replaced" | "abuse" }
@@ -114,13 +118,18 @@ export function parseClient(raw: unknown): ClientMsg | null {
         t: "hello", v: m.v, do: act, me,
         code: typeof m.code === "string" ? m.code.toUpperCase().slice(0, 8) : "",
         token: typeof m.token === "string" ? m.token.slice(0, 64) : "",
-        level: isLevel(m.level) ? m.level : undefined,
+        level: isLevel(m.level) ? m.level : undefined, mode: isMode(m.mode) ? m.mode : undefined,
       };
     }
     case "in": {
       if (!Array.isArray(m.i) || !m.i.length || m.i.length > 8) return null;
       const i = m.i.map(decodeInput);
       return i.every((x) => x) ? { t: "in", i: i as Input[] } : null;
+    }
+    case "fi": {
+      if (!Array.isArray(m.i) || !m.i.length || m.i.length > 8) return null;
+      const i = m.i.map(decodeFpsInput);
+      return i.every((x) => x) ? { t: "fi", i: i as FpsInput[] } : null;
     }
     case "me": { const me = parseProfile(m.me); return me && { t: "me", me }; }
     case "team": return m.team === 0 || m.team === 1 ? { t: "team", team: m.team } : null;

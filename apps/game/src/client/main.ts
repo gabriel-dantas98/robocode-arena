@@ -3,10 +3,11 @@ import "@fontsource/oxanium/latin-600.css";
 import "@fontsource/oxanium/latin-800.css";
 import "./style.css";
 import { Bot } from "../shared/bots";
-import { BOT_NAMES, CLASS_IDS, COLORS, DT, MAP_IDS, MODES, maxHp, TICK_RATE, type BotLevel } from "../shared/content";
+import { BOT_NAMES, CLASS_IDS, COLORS, DT, MAP_IDS, MODES, maxHp, perkOf, CLASSES, TICK_RATE, type BotLevel, type ModeId } from "../shared/content";
 import { decodeTank, FLAG, flagsOf, quantize, type EndMsg, type ErrCode, type Profile, type PublicMember, type RoomMsg, type ServerMsg, type SnapMsg } from "../shared/protocol";
 import { addTank, createState, step, type Input, type SimEvent, type State } from "../shared/sim";
 import { Sound } from "./audio";
+import { FpsGame } from "./fps/game";
 import { Controls } from "./input";
 import { Net, type Lost } from "./net";
 import { Interpolator, Predictor } from "./predict";
@@ -52,6 +53,10 @@ class App {
   private drawn = 0;
   private live = false;
   private level: BotLevel = "mid";
+  private trainMode: ModeId = "ffa";
+  /** Criado na primeira partida em primeira pessoa. */
+  private fpsGame: FpsGame | null = null;
+  private get firstPerson() { return this.room?.mode === "fps"; }
   private demo = this.newDemo();
   private demoFocus = { id: 1, until: 0 };
   private frames = 0;
@@ -76,7 +81,7 @@ class App {
       if (!document.hidden) { this.last = performance.now(); this.acc = 0; return; }
       // Sem quadros em segundo plano: avisa que o jogador soltou os controles.
       this.controls.release();
-      if (this.live) for (let k = 0; k < 2; k++) this.tick();
+      if (this.live) for (let k = 0; k < 2; k++) { if (this.firstPerson) this.fpsGame?.tick(); else this.tick(); }
     });
     const go = () => { if (this.screen === "title") this.enter(); };
     window.addEventListener("keydown", (e) => {
@@ -99,7 +104,9 @@ class App {
     this.uiRoot.replaceChildren(...(node ? [node] : []));
     const game = screen === "game";
     this.nav.enabled = !!node;
+    this.controls.fps = this.firstPerson;
     this.controls.active = game && !node;
+    if (!this.controls.active) this.controls.unlock();
     $("hud").hidden = !game;
     document.body.classList.toggle("playing", game && !node);
     if (!node) { (document.activeElement as HTMLElement | null)?.blur(); return; }
@@ -127,6 +134,7 @@ class App {
     const home = () => this.menu();
     this.show("menu", ui.menu({
       quick: () => this.withProfile(() => this.connect({ do: "quick" })),
+      fps: () => this.withProfile(() => this.connect({ do: "quick", mode: "fps" })),
       create: () => this.withProfile(() => this.connect({ do: "create" })),
       join: () => this.show("join", ui.join({ go: (code) => this.withProfile(() => this.connect({ do: "join", code }, Net.saved(code))), back: home }), home),
       train: () => this.train(),
@@ -136,9 +144,10 @@ class App {
   }
   private train() {
     const home = () => this.menu();
-    this.show("train", ui.train(this.level, {
+    this.show("train", ui.train(this.level, this.trainMode, {
+      mode: (m) => { this.trainMode = m; this.train(); },
       set: (l) => { this.level = l; this.train(); },
-      go: () => this.withProfile(() => this.connect({ do: "train", level: this.level })),
+      go: () => this.withProfile(() => this.connect({ do: "train", level: this.level, mode: this.trainMode })),
       back: home,
     }), home);
   }
@@ -162,7 +171,7 @@ class App {
         this.opt = { ...this.opt, ...p };
         saveOptions(this.opt);
         this.applyOptions("quality" in p);
-        if (!("master" in p || "music" in p || "sfx" in p)) draw();
+        if (!["master", "music", "sfx", "sens", "fov"].some((k) => k in p)) draw();
       },
     }), back);
     draw();
@@ -172,13 +181,14 @@ class App {
     this.sound.volumes({ master: o.master / 100, music: o.music / 100, sfx: o.sfx / 100 });
     this.arena.shakeScale = o.shake ? 1 : 0;
     this.arena.flashScale = o.calm ? 0.15 : 1;
+    this.fpsGame?.options(o);
     document.body.classList.toggle("calm", o.calm);
-    if (quality) { this.engine.setQuality(o.quality); this.arena.setQuality(o.quality); }
+    if (quality) { this.engine.setQuality(o.quality); this.arena.setQuality(o.quality); this.fpsGame?.view.setQuality(o.quality); }
   }
   private pause() {
     this.paused = true;
-    const resume = () => { this.paused = false; this.show("game", null); };
-    const open = () => this.show("game", ui.pause(this.me.cls, {
+    const resume = () => { this.paused = false; this.show("game", null); this.controls.lock(); };
+    const open = () => this.show("game", ui.pause(this.firstPerson ? null : this.me.cls, {
       resume, leave: () => this.leave(),
       options: () => this.options(open),
       abort: this.room?.owner === this.id ? () => { resume(); this.net.send({ t: "abort" }); } : null,
@@ -257,7 +267,7 @@ class App {
   private error(code: ErrCode) {
     this.net.leave();
     const m: Record<ErrCode, [string, string, boolean]> = {
-      full: ["Sala cheia", "Esta sala já tem 12 jogadores.", true],
+      full: ["Sala cheia", "Todas as vagas desta sala estão ocupadas.", true],
       notfound: ["Sala não encontrada", "O código está errado ou a sala já fechou.", true],
       limit: ["Servidor cheio", "O limite de salas foi atingido. Entre em uma sala existente ou tente mais tarde.", false],
       version: ["Versão antiga", "O jogo foi atualizado. Recarregue a página para continuar.", false],
@@ -271,6 +281,7 @@ class App {
       case "welcome":
         this.id = m.id;
         this.seq = 0;
+        this.fpsGame?.welcome();
         this.predictor.reset();
         this.interp.reset();
         this.events = [];
@@ -294,6 +305,7 @@ class App {
           else if (!PREDICTED.has(e[1].k)) this.event(e[1]);
         }
         break;
+      case "f": this.fps1().message(m); break;
       case "end": this.onEnd(m); break;
     }
   }
@@ -301,6 +313,7 @@ class App {
     this.room = r;
     this.people = new Map(r.members.map((m) => [m.id, m]));
     this.hud.setPeople(this.people, r.mode);
+    if (this.fpsGame) this.fpsGame.people = this.people;
     this.live = r.phase === "match";
     const inGame = this.screen === "game";
     if (r.phase === "countdown" || (r.phase === "match" && !this.end)) { if (!inGame || (this.end && r.phase === "countdown")) this.enterGame(); }
@@ -321,6 +334,17 @@ class App {
     this.events = [];
     this.sound.intensity = 1;
     this.show("game", null);
+    if (this.firstPerson) this.fps1().enter();
+  }
+  private fps1(): FpsGame {
+    if (!this.fpsGame) {
+      this.fpsGame = new FpsGame({ controls: this.controls, net: this.net, sound: this.sound, hud: this.hud });
+      this.fpsGame.view.setQuality(this.opt.quality);
+      this.fpsGame.options(this.opt);
+    }
+    this.fpsGame.me = this.id;
+    this.fpsGame.people = this.people;
+    return this.fpsGame;
   }
   private onEnd(m: EndMsg) {
     this.end = m;
@@ -334,7 +358,7 @@ class App {
   private results(m: EndMsg) {
     const color = (r: EndMsg["rows"][number]) => r.color;
     const top = m.mode === "teams" && m.winner >= 0 ? m.rows.filter((r) => r.team === m.winner) : m.rows;
-    this.stage.show(top.slice(0, 3).map((r) => ({ cls: r.cls, color: color(r), level: r.level })), true);
+    this.stage.show(top.slice(0, 3).map((r) => ({ cls: r.cls, color: color(r), level: r.level, robot: m.mode === "fps" })), true);
     const go = () => { this.end = null; if (this.room?.phase === "match") this.enterGame(); else this.roomScreen(); };
     this.show("result", ui.result(m, this.id, { room: go, leave: () => this.leave() }), go);
   }
@@ -352,6 +376,11 @@ class App {
     else if (pad && this.nav.enabled) this.nav.pad(pad, now);
     if (pad?.pressed.has(9)) this.back();
 
+    if (this.screen === "game" && this.firstPerson && this.fpsGame) {
+      this.fpsGame.frame(dt, this.live, this.opt.fps ? this.fps : null);
+      this.engine.render(this.fpsGame.view);
+      return;
+    }
     if (this.screen === "game" && this.snap) this.gameFrame(dt);
     else if (this.screen === "garage" || this.screen === "result") { this.stage.update(dt); this.engine.render(this.stage); return; }
     else this.demoFrame(dt);
@@ -466,7 +495,7 @@ class App {
       case "blast": s.blast(e.x, e.z, e.r > 3.2); break;
       case "own": s.own(e.x, e.z); break;
       case "pod": s.pod(e.x, e.z, e.up); break;
-      case "level": if (e.id === me) { s.levelUp(); this.hud.levelUp(type(me), e.level); } break;
+      case "level": if (e.id === me) { s.levelUp(); this.hud.levelUp(CLASSES[type(me)].name, e.level, perkOf(type(me), e.level)); } break;
       case "pickup": s.pickup(...where(e.id)); break;
       case "crate": { const c = this.predictor.world.map.crates[e.i]; s.crate(c.x, c.z); break; }
       case "spawn": if (e.id === me) s.spawn(); break;

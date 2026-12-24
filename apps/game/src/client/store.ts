@@ -5,8 +5,10 @@ import type { Quality } from "./render/engine";
 
 export type Options = {
   quality: Quality; master: number; music: number; sfx: number; shake: boolean; calm: boolean; fps: boolean;
+  /** Primeira pessoa: sensibilidade de 1 a 100 e campo de visão horizontal em graus. */
+  sens: number; fov: number;
 };
-const DEFAULTS: Options = { quality: "medium", master: 80, music: 50, sfx: 90, shake: true, calm: false, fps: false };
+const DEFAULTS: Options = { quality: "medium", master: 80, music: 50, sfx: 90, shake: true, calm: false, fps: false, sens: 40, fov: 100 };
 
 const read = (k: string): unknown => { try { return JSON.parse(localStorage.getItem(k) ?? "null"); } catch { return null; } };
 const write = (k: string, v: unknown) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* modo privado */ } };

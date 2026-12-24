@@ -1,0 +1,189 @@
+/** Partida em primeira pessoa no navegador: junta controles, predição, cena, HUD e som. */
+import { DT, MODES, TICK_RATE } from "../../shared/content";
+import { CLUSTER, FPS_PERKS, WEAPON_IDS, WEAPONS } from "../../shared/fps/content";
+import { decodePlayer, FF, quantizeFps, type FpsSnap, type NetPlayer } from "../../shared/fps/protocol";
+import { ammoOf, fpsMaxHp, sees, type FpsEvent } from "../../shared/fps/sim";
+import type { PublicMember } from "../../shared/protocol";
+import type { Sound } from "../audio";
+import type { Controls } from "../input";
+import type { Net } from "../net";
+import type { Options } from "../store";
+import type { Hud } from "../ui/hud";
+import { FpsHud, type Tag } from "./hud";
+import { FpsInterp, FpsPredictor } from "./predict";
+import { FpsView } from "./view";
+
+const mark = (name: string) => { performance.clearMarks(name); performance.mark(name); };
+export class FpsGame {
+  readonly view = new FpsView();
+  private hud: FpsHud;
+  private predictor = new FpsPredictor();
+  private interp = new FpsInterp();
+  private snap: FpsSnap | null = null;
+  private events: [number, FpsEvent][] = [];
+  private seen: (NetPlayer & { color: string })[] = [];
+  private walked = new Map<number, { x: number; z: number; d: number }>();
+  private want = 0;
+  private zoom = 0;
+  private acc = 0;
+  private seq = 0;
+  private charging = false;
+  private alive = false;
+  /** Há um tiro próprio que ainda não foi desenhado. */
+  private fresh = false;
+  private opt!: Options;
+  me = 0;
+  people = new Map<number, PublicMember>();
+
+  constructor(private readonly o: { controls: Controls; net: Net; sound: Sound; hud: Hud }) {
+    this.hud = new FpsHud(o.hud.root);
+    o.controls.onWeapon = (w) => this.pick(w);
+  }
+  options(o: Options) {
+    this.opt = o;
+    this.view.shakeScale = o.shake ? 1 : 0;
+    this.view.flashScale = o.calm ? 0.15 : 1;
+  }
+  welcome() { this.seq = 0; this.reset(); }
+  enter() { this.reset(); this.hud.reset(); this.view.clear(); this.o.controls.lock(); }
+  private reset() {
+    this.predictor.reset();
+    this.interp.reset();
+    this.events = [];
+    this.snap = null;
+    this.walked.clear();
+    this.want = this.acc = 0;
+    this.alive = this.charging = false;
+  }
+  private pick(w: { slot?: number; by?: number }) {
+    const b = this.predictor.body;
+    if (!b?.alive) return;
+    let n = w.slot ?? this.want;
+    if (w.by) for (let k = 0; k < 3; k++) { n = (n + w.by + 3) % 3; if (ammoOf(b, n) > 0) break; }
+    if (ammoOf(b, n) > 0 && n !== this.want) { this.want = n; this.o.sound.swap(); }
+  }
+
+  message(m: FpsSnap) {
+    const now = performance.now() / 1000;
+    this.snap = m;
+    this.interp.add(m, now);
+    this.predictor.reconcile(m);
+    const b = this.predictor.body;
+    if (b?.alive && !this.alive) {
+      // Renasceu: a câmera assume a direção escolhida pelo servidor.
+      this.o.controls.look = { yaw: b.yaw, pitch: 0 };
+      this.want = 0;
+    }
+    this.alive = !!b?.alive;
+    if (m.S) this.o.hud.setScores(m.S);
+    for (const e of m.E ?? []) {
+      const own = e[1];
+      if (!("id" in own && own.id === this.me) && !("by" in own && own.by === this.me)) this.events.push(e);
+      else if (own.k !== "shot" && own.k !== "dash" && own.k !== "pad") this.event(own);
+    }
+  }
+  /** Um tick local: lê os controles, prevê e envia. */
+  tick() {
+    const c = this.o.controls, b = this.predictor.body, s = this.o.sound;
+    if (!b) return;
+    if (ammoOf(b, this.want) <= 0) this.want = 0;
+    const i = quantizeFps({ seq: ++this.seq, ...c.sampleFps(), yaw: c.look.yaw, pitch: c.look.pitch, weapon: this.want, view: this.interp.tick(performance.now() / 1000) });
+    const acts = this.predictor.push(i);
+    this.o.net.inputFps(i);
+    if (!acts) return;
+    if (acts.shot) { mark("fps:shot"); this.event({ k: "shot", id: this.me, n: b.shotN, w: b.weapon, x: b.x, y: b.y, z: b.z, yaw: b.yaw, pitch: b.pitch }); this.fresh = true; }
+    if (acts.dash) this.event({ k: "dash", id: this.me, x: b.x, y: b.y, z: b.z });
+    if (acts.pad) this.event({ k: "pad", id: this.me, x: b.x, y: b.y, z: b.z });
+    if (acts.jump) s.jump(b.x, b.z);
+    if (b.charge > 0 && !this.charging) s.charge(b.warmT > 0 ? WEAPONS.lambda.warm : WEAPONS.lambda.cold);
+    this.charging = b.charge > 0;
+  }
+
+  frame(dt: number, live: boolean, fps: number | null) {
+    const { controls: c, sound, hud } = this.o, now = performance.now() / 1000, snap = this.snap;
+    if (!snap) return;
+    // Mirar aproxima a visão e deixa o giro proporcionalmente mais lento.
+    this.zoom += ((c.zoom && this.alive ? 1 : 0) - this.zoom) * (1 - Math.exp(-dt * 16));
+    this.view.fov = (2 * Math.atan(Math.tan((this.opt.fov * Math.PI) / 360) / Math.max(1.2, innerWidth / innerHeight)) * 180) / Math.PI;
+    const slow = this.view.camera.fov / this.view.fov;
+    c.sens = 0.00055 * 1.024 ** this.opt.sens * slow;
+    c.steer(dt, 1.024 ** (this.opt.sens - 40) * slow);
+    if (live) { this.acc = Math.min(this.acc + dt, 0.1); while (this.acc >= DT) { this.acc -= DT; this.tick(); } } else this.acc = 0;
+
+    const s = this.interp.sample(now);
+    if (!s) return;
+    this.seen = s.players.map((p) => ({ ...p, color: this.people.get(p.id)?.color ?? "#ffffff" }));
+    const at = this.interp.tick(now);
+    while (this.events.length && this.events[0][0] <= at) { const [k, e] = this.events.shift()!; if (at - k < TICK_RATE) this.event(e); }
+
+    const b = this.predictor.body, raw = snap.T.find((r) => r[0] === this.me), hp = raw ? decodePlayer(raw).hp : 0;
+    const p = b ? this.predictor.view(live ? this.acc / DT : 1, dt) : { x: 0, y: 6, z: 0 };
+    const move = b?.alive ? Math.hypot(b.vx, b.vz) : 0;
+    this.view.arm.setColor(this.people.get(this.me)?.color ?? "#ffffff");
+    this.view.players(this.seen, this.me, dt);
+    this.view.eye(p, c.look, b, { zoom: this.zoom, dead: !b?.alive, move }, dt);
+    this.view.update(dt, s.pickups);
+    // Medido pelos testes: do disparo ao primeiro quadro com o traçado.
+    if (this.fresh) { this.fresh = false; mark("fps:tracer"); }
+    sound.listener = { x: p.x, z: p.z, yaw: c.look.yaw };
+    if (live) sound.intensity = snap.r <= 30 || snap.o ? 2 : 1;
+    this.steps(p, b?.alive && b.ground ? move : 0);
+
+    hud.match({ mode: "fps", me: this.me, time: snap.r, overtime: !!snap.o, goal: MODES.fps.goal, teamScore: [0, 0], respawn: snap.w, ping: this.o.net.ping, fps, dead: !!b && !b.alive });
+    if (b) { const w = WEAPONS[WEAPON_IDS[b.weapon]]; hud.life(this.me, b.level, hp, fpsMaxHp(b.level)); hud.label(w.kind, w.accent); }
+    const project = (x: number, y: number, z: number) => this.view.screen(x, y, z);
+    this.hud.update({ body: b, hp, zoom: this.zoom, free: live && c.active && c.free, tags: b?.alive ? this.tags(p) : [], project, dt });
+  }
+  /** Nomes só de quem está à vista: o HUD não pode denunciar ninguém atrás da parede. */
+  private tags(p: { x: number; y: number; z: number }): Tag[] {
+    return this.seen.flatMap((t) => {
+      if (t.id === this.me || !(t.flags & FF.alive) || Math.hypot(t.x - p.x, t.z - p.z) > 45) return [];
+      const q = this.view.screen(t.x, t.y + 2.15, t.z);
+      return q.ok && sees(CLUSTER, p, t) ? [{ id: t.id, name: this.people.get(t.id)?.name ?? "", version: this.o.hud.versionOf(t.id, t.level), hp: t.hp, level: t.level, x: q.x, y: q.y }] : [];
+    });
+  }
+  private steps(p: { x: number; z: number }, own: number) {
+    for (const t of this.seen) {
+      const me = t.id === this.me, x = me ? p.x : t.x, z = me ? p.z : t.z, w = this.walked.get(t.id) ?? { x, z, d: 0 }, d = Math.hypot(x - w.x, z - w.z);
+      this.walked.set(t.id, w);
+      w.x = x; w.z = z;
+      if (d > 2 || (me ? own < 1 : !(t.flags & FF.ground && t.flags & FF.alive))) continue;
+      w.d += d;
+      if (w.d > 2.7) { w.d = 0; this.o.sound.footstep(x, z, me); }
+    }
+  }
+
+  private event(e: FpsEvent) {
+    const { sound: s, hud } = this.o, me = this.me, v = this.view, color = (id: number) => this.people.get(id)?.color ?? "#ffffff";
+    const where = (id: number) => (id === me && this.predictor.body) || this.seen.find((t) => t.id === id) || { x: 0, y: 0, z: 0 };
+    switch (e.k) {
+      case "shot": s.shot(WEAPON_IDS[e.w], e.x, e.z); v.shot(e, me, this.seen); break;
+      case "hit":
+        v.hit(e, color(e.id), me);
+        if (e.id === me) {
+          s.hurt();
+          const f = where(e.by), b = where(me);
+          hud.damage(Math.atan2(f.z - b.z, f.x - b.x) - this.o.controls.look.yaw - Math.PI / 2 - Math.PI);
+        } else if (e.by === me) { if (e.head) s.head(); else s.marker(); this.hud.hit(e.head); this.hud.damage(e.x, e.y, e.z, e.d, e.head); }
+        break;
+      case "kill":
+        s.boom(e.x, e.z);
+        if (e.id !== me) v.wreck(e.x, e.y, e.z, color(e.id));
+        hud.kill(e.id, e.by, e.as, me, ` com ${WEAPONS[WEAPON_IDS[e.w]].name}${e.head ? ", na cabeça" : ""}`);
+        if (e.by === me) { s.frag(); this.hud.hit(e.head, true); }
+        break;
+      case "dash": s.dash(e.x, e.z); if (e.id !== me) v.puff(e.x, e.y, e.z, color(e.id)); break;
+      case "pad": s.pad(e.x, e.z); v.puff(e.x, e.y, e.z, "#7dff8a", 2.2); break;
+      case "pickup": {
+        const o = CLUSTER.pickups[e.i];
+        s.pickup(o.x, o.z);
+        // Quem está com a arma básica já sai usando a que pegou.
+        if (e.id === me && o.kind !== "health" && this.want === 0) this.want = WEAPON_IDS.indexOf(o.kind);
+        break;
+      }
+      case "level": if (e.id === me) { s.levelUp(); hud.levelUp("Robô", e.level, FPS_PERKS[e.level]); } break;
+      case "spawn": if (e.id === me) s.spawn(); else { const p = where(e.id); v.puff(p.x, p.y, p.z, color(e.id)); } break;
+      case "overtime": hud.announce("Prorrogação", "go", 1800); s.alarm(); break;
+    }
+  }
+}

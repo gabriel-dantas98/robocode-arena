@@ -77,20 +77,20 @@ export class Fx {
     }
     if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
   }
-  ring(x: number, z: number, size: number, color: string, life = 0.4) {
+  ring(x: number, z: number, size: number, color: string, life = 0.4, y = 0.25) {
     const r = this.rings.reduce((a, b) => (b.life < a.life ? b : a));
     r.life = r.max = life;
     r.size = size;
-    r.mesh.position.set(x, 0.25, z);
+    r.mesh.position.set(x, y, z);
     r.mesh.material.color.set(color).multiplyScalar(1.6);
     r.mesh.visible = true;
   }
-  flash(x: number, z: number, color: string, power: number, life = 0.12) {
+  flash(x: number, z: number, color: string, power: number, life = 0.12, y = 2.2) {
     const l = this.lights.reduce((a, b) => (b.life * b.power < a.life * a.power ? b : a));
     l.life = l.max = life;
     l.power = power;
     l.light.color.set(color);
-    l.light.position.set(x, 2.2, z);
+    l.light.position.set(x, y, z);
   }
   track(x: number, z: number, body: number) {
     quat.setFromAxisAngle(UP, -body);
