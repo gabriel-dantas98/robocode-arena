@@ -13,6 +13,8 @@ const m4 = new Matrix4(), q = new Quaternion(), a = new Vector3(), b = new Vecto
 type Entry = { robot: Robot; color: string; level: number; phase: number; kick: number; flash: number; x: number; z: number; pop: number };
 /** Tudo fica perto da câmera e pequeno, para a arma não atravessar paredes. */
 const HAND = 0.3;
+/** A arma do Go é larga na traseira; menor, não tampa a visão. */
+const GRIP: Record<WeaponId, number> = { go: 0.8, rust: 0.92, lambda: 0.95 };
 
 export class FpsView {
   readonly scene = new Scene();
@@ -144,6 +146,7 @@ export class FpsView {
       this.hand.rotation.set(this.kick * 0.12 - this.drop * 0.7, this.sway.x * 1.2, 0);
       const g = this.guns[id];
       g.move(this.kick, dt);
+      this.hand.scale.setScalar(HAND * GRIP[id]);
       this.arm.support.position.set(...SUPPORT[id]);
       g.glow.color.set(WEAPONS[id].accent).multiplyScalar(1.6 + charge * 4 + (id === "lambda" && body.warmT > 0 ? 1.2 : 0));
       this.flash = Math.max(0, this.flash - dt / 0.05);

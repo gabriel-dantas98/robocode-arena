@@ -14,7 +14,7 @@ import { FpsMatch } from "./fps";
 import { addTank, createState, idleInput, removeTank, step, type Input, type SimEvent, type State, type Tank } from "../shared/sim";
 
 export type Conn = { send(msg: ServerMsg): void; raw(json: string): void; buffered(): number; close(): void };
-export type Feed<I> = { queue: I[]; last: I; ack: number };
+export type Feed<I> = { queue: I[]; last: I; ack: number; /** Só no FPS: ticks que ficou devendo e ticks seguidos sem notícia. */ owed?: number; quiet?: number };
 export type Member = Profile & {
   id: number; token: string; team: number; ready: boolean; conn: Conn | null;
   queue: Input[]; last: Input; ack: number;

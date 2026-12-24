@@ -1,13 +1,16 @@
 import { expect, test } from "bun:test";
-import { FpsInterp, FpsPredictor } from "../src/client/fps/predict";
-import { nextInput, type Feed } from "../src/server/room";
+import { FpsInterp, FpsPredictor, Trigger } from "../src/client/fps/predict";
+import { drain } from "../src/server/fps";
+import type { Feed } from "../src/server/room";
 import { DT } from "../src/shared/content";
 import { encodeFpsBody, encodeFpsShared, quantizeFps, type FpsSnap } from "../src/shared/fps/protocol";
 import { addPlayer, createFps, idleFps, stepFps, strike, stuck, type FpsInput } from "../src/shared/fps/sim";
 import { CLUSTER } from "../src/shared/fps/content";
 
 /** Cliente e servidor reais ligados por uma rede com atraso, em 60 ticks por segundo. */
-function link(rtt: number, seconds: number, think: (o: { t: number; p: FpsPredictor; i: FpsInterp }) => Partial<FpsInput>, foe: (t: number) => { x: number; y: number; z: number } | null, jitter = 0) {
+function link(rtt: number, seconds: number, think: (o: { t: number; p: FpsPredictor; i: FpsInterp }) => Partial<FpsInput>, foe: (t: number) => { x: number; y: number; z: number } | null, jitter = 0, stall = 0) {
+  // `stall`: a cada 3 s, nada passa durante esse tempo, e depois chega tudo junto.
+  const held = (t: number) => (stall && t % 3 > 3 - stall ? Math.ceil(t / 3) * 3 : t);
   let noise = 7, upAt = 0, downAt = 0;
   const wobble = () => { noise = (noise * 16807) % 2147483647; return (noise / 2147483647) * jitter; };
   const guessed = new Set<number>(), real = new Set<number>();
@@ -16,28 +19,29 @@ function link(rtt: number, seconds: number, think: (o: { t: number; p: FpsPredic
   const p = new FpsPredictor(), i = new FpsInterp(), feed: Feed<FpsInput> = { queue: [], last: idleFps(), ack: 0 };
   const up: { at: number; m: FpsInput[] }[] = [], down: { at: number; m: FpsSnap }[] = [];
   const half = rtt / 2;
-  let seq = 0, pair: FpsInput[] = [], shots = 0, hits = 0, worst = 0;
+  let seq = 0, pair: FpsInput[] = [], shots = 0, hits = 0, worst = 0, shown = 0;
   for (let k = 0; k < seconds * 60; k++) {
     const t = k * DT;
     while (up.length && up[0].at <= t) feed.queue.push(...up.shift()!.m);
     const at = foe(t);
     if (at) Object.assign(other, at, { hp: 100, alive: true, protT: 0, vx: 0, vy: 0, vz: 0, ground: true });
-    stepFps(s, new Map([[1, nextInput(feed)]]));
+    stepFps(s, new Map([[1, drain(feed)]]));
     for (const e of s.events) { if (e.k === "shot") shots++; if (e.k === "hit") { hits++; real.add(me.shotN); } }
     me.rounds = 6;
     s.events = [];
-    if (k % 2 === 0) down.push({ at: (downAt = Math.max(downAt, t + half + wobble())), m: JSON.parse(JSON.stringify({ ...encodeFpsShared(s), a: feed.ack, me: encodeFpsBody(me), w: 0 })) });
+    if (k % 2 === 0) down.push({ at: (downAt = Math.max(downAt, held(t) + half + wobble())), m: JSON.parse(JSON.stringify({ ...encodeFpsShared(s), a: feed.ack, me: encodeFpsBody(me), w: 0 })) });
     while (down.length && down[0].at <= t) { const m = down.shift()!.m; i.add(m, t); p.reconcile(m); if (t > 1) worst = Math.max(worst, p.correction); }
     if (!p.body) continue;
     const input = quantizeFps({ ...idleFps(), weapon: 2, ...think({ t, p, i }), seq: ++seq, view: i.tick(t) });
     if (p.push(input)?.shot) {
+      shown++;
       const b = p.body, foes = i.sample(t)!.players.filter((x) => x.id === 2);
       if (strike(CLUSTER, { id: 1, n: b.shotN, w: b.weapon, x: b.x, y: b.y, z: b.z, yaw: b.yaw, pitch: b.pitch }, b.level, foes).size) guessed.add(b.shotN);
     }
     pair.push(input);
-    if (pair.length === 2) { up.push({ at: (upAt = Math.max(upAt, t + half + wobble())), m: pair }); pair = []; }
+    if (pair.length === 2) { up.push({ at: (upAt = Math.max(upAt, held(t) + half + wobble())), m: pair }); pair = []; }
   }
-  return { shots, hits, worst, wrong: [...guessed].filter((n) => !real.has(n)).length / Math.max(1, guessed.size), guessed: guessed.size };
+  return { shown, shots, hits, worst, wrong: [...guessed].filter((n) => !real.has(n)).length / Math.max(1, guessed.size), guessed: guessed.size };
 }
 
 test("rede de Brasil a EUA, com oscilação: mirar certo acerta, e o acerto mostrado na hora é o que o servidor confirma", () => {
@@ -63,4 +67,50 @@ test("com 200 ms de rede, andar, pular, dar dash e usar bases não gera correç�
   }, () => null);
   console.log("maior correção (m):", r.worst);
   expect(r.worst).toBeLessThan(0.02);
+});
+
+test("sniper com o gatilho preso: cada tiro aparece uma vez só, com oscilação ou com a rede engasgando", () => {
+  for (const [rtt, jitter, stall] of [[0.12, 0, 0], [0.12, 0.03, 0], [0.15, 0, 0], [0.15, 0.03, 0], [0.12, 0.02, 0.3]]) {
+    const r = link(rtt, 60, () => ({ fire: true }), () => null, jitter, stall);
+    console.log(`rede ${rtt * 1000} ms + ${jitter * 1000}, engasgo ${stall * 1000}: ${r.shown} mostrados, ${r.shots} no servidor`);
+    expect(r.shots).toBeGreaterThan(50);
+    expect(Math.abs(r.shown - r.shots)).toBeLessThanOrEqual(1);
+  }
+});
+
+test("o servidor não repete comandos, recupera o atraso e não deixa ninguém andar mais rápido", () => {
+  const input = (seq: number, o: Partial<FpsInput> = {}) => ({ ...idleFps(), seq, ...o });
+  const f: Feed<FpsInput> = { queue: [input(1, { fire: true })], last: idleFps(), ack: 0 };
+  expect(drain(f).length).toBe(1);
+  for (let k = 0; k < 20; k++) expect(drain(f)).toEqual([]); // sem notícia, espera
+  let seq = 1, used = 1;
+  for (let k = 0; k < 20; k++) f.queue.push(input(++seq));
+  for (let k = 0; k < 10; k++) used += drain(f).length;
+  expect(used).toBeGreaterThan(15); // recupera rápido
+  // Entradas em dobro por 20 s: o total fica perto de uma por tick.
+  const cheat: Feed<FpsInput> = { queue: [], last: idleFps(), ack: 0 };
+  let n = 0;
+  for (let k = 0; k < 1200; k++) { cheat.queue.push(input(k * 2 + 1), input(k * 2 + 2)); n += drain(cheat).length; }
+  expect(n).toBeLessThan(1200 * 1.02);
+  expect(cheat.queue.length).toBeLessThan(15);
+  // Sumiu de vez: depois de meio segundo o corpo volta a cair e parar, sem atirar.
+  const off: Feed<FpsInput> = { queue: [], last: input(1, { fire: true, mf: 1 }), ack: 1 };
+  let last: FpsInput[] = [];
+  for (let k = 0; k < 40; k++) last = drain(off);
+  expect(last).toMatchObject([{ fire: false, mf: 0 }]);
+});
+
+test("clique durante a recarga sai assim que a arma permite, uma vez só", () => {
+  const s = createFps({ seed: 3, duration: 1e6, goal: 1e6 }), me = addPlayer(s, 1), g = new Trigger();
+  Object.assign(me, { weapon: 1, shells: 10 });
+  let shots = 0;
+  // Cliques de 80 ms; o segundo chega 150 ms antes do fim da recarga.
+  for (let k = 0; k < 150; k++) {
+    const t = k * DT, down = (at: number) => t >= at && t < at + 0.08, tap = k === 0 || k === 39;
+    stepFps(s, new Map([[1, { ...idleFps(), weapon: 1, seq: k, fire: g.pull({ tap, held: down(0) || down(0.65), charges: false }) }]]));
+    for (const e of s.events) if (e.k === "shot") { shots++; g.fired(); }
+    s.events = [];
+  }
+  expect(shots).toBe(2);
+  expect(g.pull({ tap: true, held: false, charges: true })).toBe(false);
 });

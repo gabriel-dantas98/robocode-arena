@@ -86,8 +86,13 @@ export class Hud {
       this.death.hidden = !f.dead;
       if (f.dead) this.death.replaceChildren(el("b", {}, this.killer), el("span", {}, `Voltando em ${Math.max(1, Math.ceil(f.respawn))}`));
     });
-    const net = `${f.fps !== null ? `${f.fps} FPS   ` : ""}${f.ping} ms`;
-    this.set("net", net, () => { this.net.textContent = net; });
+    this.net.hidden = f.fps === null;
+    if (f.fps !== null) {
+      // Verde, amarelo e vermelho: até 220 ms o servidor ainda confere os tiros com folga.
+      const fps = f.fps, tone = (good: boolean, ok: boolean) => (good ? "good" : ok ? "ok" : "bad");
+      this.set("net", `${fps}/${f.ping}`, () => this.net.replaceChildren(
+        el("span", { cls: tone(fps >= 50, fps >= 30) }, `${fps} FPS`), el("span", { cls: tone(f.ping < 120, f.ping <= 220) }, `${f.ping} ms`)));
+    }
   }
   /** Vida, versão e barra até a próxima. */
   life(me: number, level: number, hp: number, full: number) {

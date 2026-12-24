@@ -10,7 +10,7 @@ import type { Net } from "../net";
 import type { Options } from "../store";
 import type { Hud } from "../ui/hud";
 import { FpsHud, type Tag } from "./hud";
-import { FpsInterp, FpsPredictor, Guesses } from "./predict";
+import { FpsInterp, FpsPredictor, Guesses, Trigger } from "./predict";
 import { FpsView } from "./view";
 
 const mark = (name: string) => { performance.clearMarks(name); performance.mark(name); };
@@ -20,6 +20,7 @@ export class FpsGame {
   private predictor = new FpsPredictor();
   private interp = new FpsInterp();
   private guesses = new Guesses();
+  private trigger = new Trigger();
   private snap: FpsSnap | null = null;
   private events: [number, FpsEvent][] = [];
   private seen: (NetPlayer & { color: string })[] = [];
@@ -51,6 +52,7 @@ export class FpsGame {
     this.predictor.reset();
     this.interp.reset();
     this.guesses.reset();
+    this.trigger.reset();
     this.events = [];
     this.snap = null;
     this.walked.clear();
@@ -89,11 +91,13 @@ export class FpsGame {
     const c = this.o.controls, b = this.predictor.body, s = this.o.sound;
     if (!b) return;
     if (ammoOf(b, this.want) <= 0) this.want = 0;
-    const i = quantizeFps({ seq: ++this.seq, ...c.sampleFps(), yaw: c.look.yaw, pitch: c.look.pitch, weapon: this.want, view: this.interp.tick(performance.now() / 1000) });
+    const { tap, ...keys } = c.sampleFps(), fire = this.trigger.pull({ tap, held: keys.fire, charges: WEAPONS[WEAPON_IDS[this.want]].cold > 0 });
+    const i = quantizeFps({ seq: ++this.seq, ...keys, fire, yaw: c.look.yaw, pitch: c.look.pitch, weapon: this.want, view: this.interp.tick(performance.now() / 1000) });
     const acts = this.predictor.push(i);
     this.o.net.inputFps(i);
     if (!acts) return;
     if (acts.shot) {
+      this.trigger.fired();
       mark("fps:shot");
       const shot = { id: this.me, n: b.shotN, w: b.weapon, x: b.x, y: b.y, z: b.z, yaw: b.yaw, pitch: b.pitch };
       this.event({ k: "shot", ...shot });
@@ -102,8 +106,10 @@ export class FpsGame {
       const now = performance.now() / 1000, foes = (this.interp.sample(now)?.players ?? []).filter((t) => t.id !== this.me && t.flags & FF.alive);
       // Com atraso acima do que o servidor compensa, só vale a confirmação dele.
       if (this.o.net.ping < 350) for (const [t, h] of strike(CLUSTER, shot, b.level, foes)) {
-        if (t.flags & FF.prot) continue;
-        this.guesses.add(t.id, now);
+        // Protegido, ou já derrubado por dano que o servidor ainda vai confirmar.
+        const row = this.snap?.T.find((r) => r[0] === t.id);
+        if (t.flags & FF.prot || (row && decodePlayer(row).hp <= this.guesses.pending(t.id, now))) continue;
+        this.guesses.add(t.id, h.d, now);
         this.landed({ k: "hit", id: t.id, by: this.me, ...h, d: Math.round(h.d) });
       }
     }

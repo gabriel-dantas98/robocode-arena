@@ -158,7 +158,7 @@ export function control(m: FpsMap, b: FpsBody, i: FpsInput): FpsActs {
   if (b.switchT > 0 || b.cd > 0) return acts;
   if (!i.fire) { b.charge = 0; return acts; }
   const wait = b.warmT > 0 ? w.warm : w.cold;
-  if (wait > 0) { b.charge += DT / wait; if (b.charge < 1) return acts; }
+  if (wait > 0) { b.charge += DT / wait; /* A folga cobre o arredondamento da rede: sem ela o navegador refaz a carga e repete o tiro. */ if (b.charge < 0.999) return acts; }
   b.charge = 0;
   b.cd = w.interval;
   b.protT = 0;
@@ -323,16 +323,19 @@ function collect(s: FpsState, p: FpsPlayer) {
   });
 }
 
-export function stepFps(s: FpsState, inputs: Map<number, FpsInput>) {
+/** Cada jogador pode trazer uma entrada, várias (recuperando atraso) ou uma lista vazia, que o deixa parado no tempo. */
+export function stepFps(s: FpsState, inputs: Map<number, FpsInput | FpsInput[]>) {
   if (s.over) return;
   s.tick++;
   for (let i = 0; i < s.pickups.length; i++) s.pickups[i] = cool(s.pickups[i]);
   for (const p of s.players) {
     if (!p.alive) { p.respawnT = cool(p.respawnT); if (p.respawnT <= 0) spawn(s, p); continue; }
-    const i = inputs.get(p.id) ?? idleFps(p.yaw), acts = control(s.map, p, i);
-    if (acts.dash) s.events.push({ k: "dash", id: p.id, x: p.x, y: p.y, z: p.z });
-    if (acts.pad) s.events.push({ k: "pad", id: p.id, x: p.x, y: p.y, z: p.z });
-    if (acts.shot) shoot(s, p, i.view);
+    for (const i of [inputs.get(p.id) ?? idleFps(p.yaw)].flat()) {
+      const acts = control(s.map, p, i);
+      if (acts.dash) s.events.push({ k: "dash", id: p.id, x: p.x, y: p.y, z: p.z });
+      if (acts.pad) s.events.push({ k: "pad", id: p.id, x: p.x, y: p.y, z: p.z });
+      if (acts.shot) shoot(s, p, i.view);
+    }
     p.calmT += DT;
     if (p.calmT > FPS.calm) p.hp = Math.min(fpsMaxHp(p.level), p.hp + FPS.regen * DT);
     collect(s, p);

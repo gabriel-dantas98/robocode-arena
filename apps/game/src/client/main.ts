@@ -377,7 +377,7 @@ class App {
     if (pad?.pressed.has(9)) this.back();
 
     if (this.screen === "game" && this.firstPerson && this.fpsGame) {
-      this.fpsGame.frame(dt, this.live, this.opt.fps ? this.fps : null);
+      this.fpsGame.frame(dt, this.live, this.opt.stats ? this.fps : null);
       this.engine.render(this.fpsGame.view);
       return;
     }
@@ -462,7 +462,7 @@ class App {
     this.hud.update({
       mode: view.mode, map: this.arena.mapId, me: this.id, time: snap.r, overtime: !!snap.o, teamScore: snap.g, goal: MODES[view.mode].goal,
       tanks, body, hp: raw?.[7] ?? 0, shield: raw?.[8] ?? 0, respawn: snap.w, pickups: s.pickups,
-      ping: this.net.ping, fps: this.opt.fps ? this.fps : null, pad: this.controls.device === "pad",
+      ping: this.net.ping, fps: this.opt.stats ? this.fps : null, pad: this.controls.device === "pad",
       cursor, project: (x, y, z) => this.arena.screen(x, y, z),
     });
   }

@@ -65,7 +65,7 @@ Primeira pessoa, todos contra todos, em um cluster Kubernetes de dois andares. V
 | Rust | Escopeta | Em quatro pontos do mapa |
 | Lambda | Sniper que carrega antes de atirar. Depois do primeiro tiro fica quente e sai mais rápido | No topo do control plane |
 
-Bases verdes lançam para o andar de cima. A versão do robô sobe com eliminações, como nos tanques. Sensibilidade e campo de visão ficam em Opções.
+Bases verdes lançam para o andar de cima. A versão do robô sobe com eliminações, como nos tanques. Sensibilidade e campo de visão ficam em Opções. O canto superior esquerdo mostra FPS e atraso da rede (ms), nos dois modos; dá para desligar em Opções.
 
 **Quem decide o quê:** mira, movimento, efeito do tiro e aviso de acerto aparecem no navegador, na hora. A decisão sobre acerto, dano e munição é do servidor, que volta até 400 ms no tempo para conferir o que estava na sua tela. Nos testes com rede simulada, isso cobre 220 ms de atraso com oscilação de 40 ms. O preço é ser atingido, às vezes, logo depois de se esconder. O servidor envia a posição de todos, então um cliente modificado consegue ver através das paredes.
 

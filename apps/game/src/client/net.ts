@@ -24,7 +24,7 @@ export class Net {
 
   constructor(private readonly h: Handlers) {
     // `pagehide` cobre fechar e recarregar; o token na sessão permite voltar.
-    this.pinger = window.setInterval(() => this.send({ t: "ping", c: Math.round(performance.now()) }), 2000);
+    this.pinger = window.setInterval(() => this.send({ t: "ping", c: Math.round(performance.now()) }), 1000);
   }
   /** Sessão guardada para esta sala, se a página foi recarregada no meio do jogo. */
   static saved(code: string): string {

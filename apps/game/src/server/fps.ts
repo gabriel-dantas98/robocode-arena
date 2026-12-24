@@ -2,9 +2,9 @@
 import type { BotLevel } from "../shared/content";
 import { FpsBot } from "../shared/fps/bots";
 import { encodeFpsBody, encodeFpsScores, encodeFpsShared, type FpsSnap } from "../shared/fps/protocol";
-import { addPlayer, createFps, removePlayer, stepFps, type FpsEvent, type FpsInput } from "../shared/fps/sim";
+import { addPlayer, createFps, idleFps, removePlayer, stepFps, type FpsEvent, type FpsInput } from "../shared/fps/sim";
 import type { EndMsg, Profile, ResultRow } from "../shared/protocol";
-import { highlight, nextInput, type Member } from "./room";
+import { highlight, type Feed, type Member } from "./room";
 
 const MAX_BUFFER = 256 * 1024;
 const round = (e: FpsEvent): FpsEvent => {
@@ -12,6 +12,35 @@ const round = (e: FpsEvent): FpsEvent => {
   for (const k of ["x", "y", "z", "yaw", "pitch"]) if (typeof o[k] === "number") o[k] = Math.round((o[k] as number) * 1000) / 1000;
   return o as FpsEvent;
 };
+
+/** Folga da fila, em ticks, contra oscilação; quanto atraso pode ser recuperado; entradas extras por tick. */
+const KEEP = 4, LAG = 30, EXTRA = 3;
+/**
+ * Entradas de um jogador neste tick. O servidor não inventa nem repete comandos: sem notícia, o jogador espera
+ * e o atraso vira crédito, gasto quando as entradas chegam. O crédito limita o total ao tempo que passou,
+ * então mandar entradas demais não acelera ninguém.
+ */
+export function drain(m: Feed<FpsInput>): FpsInput[] {
+  const owed = Math.min(LAG, (m.owed ?? 0) + 0.01); // 1% de folga para relógios adiantados
+  if (!m.queue.length) {
+    m.quiet = (m.quiet ?? 0) + 1;
+    if (m.quiet > LAG) { m.owed = owed; return [{ ...idleFps(m.last.yaw), pitch: m.last.pitch, weapon: m.last.weapon }]; }
+    m.owed = Math.min(LAG, owed + 1);
+    return [];
+  }
+  m.quiet = 0;
+  const extra = Math.max(0, Math.min(EXTRA, Math.floor(owed), m.queue.length - 1 - KEEP));
+  m.owed = owed - extra;
+  // Mais atraso do que dá para recuperar: descarta o excesso, sem perder toques.
+  if (owed < 1 && m.queue.length > KEEP + 8) {
+    const cut = m.queue.splice(0, m.queue.length - KEEP), head = m.queue[0];
+    for (const c of cut) for (const k of ["dash", "fire", "jump"] as const) if (c[k]) head[k] = true;
+  }
+  const out = m.queue.splice(0, 1 + extra);
+  m.last = out[out.length - 1];
+  m.ack = m.last.seq;
+  return out;
+}
 
 export class FpsMatch {
   readonly state;
@@ -36,10 +65,10 @@ export class FpsMatch {
   leave(id: number) { removePlayer(this.state, id); this.back(id); }
 
   step(members: Iterable<Member>, gone: (m: Member) => boolean) {
-    const s = this.state, inputs = new Map<number, FpsInput>(), people = new Map([...members].map((m) => [m.id, m]));
+    const s = this.state, inputs = new Map<number, FpsInput | FpsInput[]>(), people = new Map([...members].map((m) => [m.id, m]));
     for (const p of s.players) {
       const m = people.get(p.id);
-      if (m?.conn) inputs.set(p.id, nextInput(m.fps));
+      if (m?.conn) inputs.set(p.id, drain(m.fps));
       else if (m && !gone(m)) inputs.set(p.id, m.fps.last);
       else {
         let b = this.brains.get(p.id);

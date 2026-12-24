@@ -120,13 +120,13 @@ export function options(v: Options, o: { set: (p: Partial<Options>) => void; bac
       oninput: (e: Event) => { const n = +(e.target as HTMLInputElement).value; out.textContent = `${n}${unit}`; o.set({ [key]: n }); },
     }), out));
   };
-  const flag = (label: string, key: "shake" | "calm" | "fps", hint?: string) =>
+  const flag = (label: string, key: "shake" | "calm" | "stats", hint?: string) =>
     field(label, choice(label, v[key] ? 1 : 0, [{ v: 0, label: "Não" }, { v: 1, label: "Sim" }], (n) => o.set({ [key]: !!n })), hint);
   return el("section", { cls: "screen side" }, el("h2", {}, "Opções"),
     field("Qualidade", choice("Qualidade", v.quality, [{ v: "low", label: "Baixa" }, { v: "medium", label: "Média" }, { v: "high", label: "Alta" }], (quality) => o.set({ quality }))),
     slider("Volume geral", "master"), slider("Música", "music"), slider("Efeitos", "sfx"),
     range("FPS: sensibilidade da mira", "sens", 1, 100, ""), range("FPS: campo de visão", "fov", 80, 120, "°"),
-    flag("Tremor de câmera", "shake"), flag("Reduzir clarões", "calm"), flag("Mostrar quadros por segundo", "fps"),
+    flag("Tremor de câmera", "shake"), flag("Reduzir clarões", "calm"), flag("Mostrar FPS e atraso da rede (ms)", "stats"),
     el("div", { cls: "row" }, btn("Tela cheia", o.fullscreen), back(o.back)));
 }
 

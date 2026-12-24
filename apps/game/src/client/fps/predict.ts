@@ -91,9 +91,11 @@ export class FpsInterp {
 
 /** Acertos já mostrados na hora do tiro, à espera da confirmação do servidor. */
 export class Guesses {
-  private list: { id: number; until: number }[] = [];
+  private list: { id: number; d: number; until: number }[] = [];
   reset() { this.list = []; }
-  add(id: number, now: number) { this.list.push({ id, until: now + 1 }); }
+  add(id: number, d: number, now: number) { this.list.push({ id, d, until: now + 1 }); }
+  /** Dano mostrado que o servidor ainda não confirmou. */
+  pending(id: number, now: number) { return this.list.reduce((n, g) => n + (g.id === id && g.until > now ? g.d : 0), 0); }
   /** Verdadeiro se este acerto já apareceu na tela. */
   confirm(id: number, now: number): boolean {
     this.list = this.list.filter((g) => g.until > now);
@@ -101,4 +103,16 @@ export class Guesses {
     if (i >= 0) this.list.splice(i, 1);
     return i >= 0;
   }
+}
+
+/** Gatilho: um clique dado durante a recarga ou a troca de arma vale por 250 ms, em vez de se perder. */
+export class Trigger {
+  private left = 0;
+  reset() { this.left = 0; }
+  /** `charges` é a arma que precisa segurar: nela o clique guardado viraria uma carga pela metade. */
+  pull(o: { tap: boolean; held: boolean; charges: boolean }): boolean {
+    this.left = o.charges ? 0 : o.tap ? Math.round(0.25 / DT) : Math.max(0, this.left - 1);
+    return o.held || this.left > 0;
+  }
+  fired() { this.left = 0; }
 }

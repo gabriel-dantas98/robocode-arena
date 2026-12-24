@@ -110,6 +110,7 @@ export class Controls {
       if (pressed.has(0)) this.jump = true;
       if (pressed.has(1) || pressed.has(4)) this.taps.dash = true;
       if (pressed.has(3) || pressed.has(5)) this.onWeapon({ by: 1 });
+      if (pressed.has(7)) this.taps.fire = true;
     }
     if (this.active) {
       if (pressed.has(0) && !this.fps) this.taps.dash = true;
@@ -134,9 +135,9 @@ export class Controls {
     if (p && (p.mx || p.mz)) { mf = -p.mz; ms = p.mx; }
     this.taps = { dash: false, ability: false, fire: false };
     this.jump = false;
-    if (!this.active) return { mf: 0, ms: 0, fire: false, jump: false, dash: false };
+    if (!this.active) return { mf: 0, ms: 0, fire: false, tap: false, jump: false, dash: false };
     return {
-      mf, ms, fire: this.buttons.has(0) || t.fire || !!p?.down.has(7),
+      mf, ms, fire: this.buttons.has(0) || t.fire || !!p?.down.has(7), tap: t.fire,
       jump: jump || k("Space") || !!p?.down.has(0), dash: t.dash,
     };
   }
