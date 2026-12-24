@@ -1,6 +1,36 @@
-# Infra Arena
+<p align="center">
+  <img src="docs/assets/header.svg" alt="Infra Arena" width="100%">
+</p>
 
-Jogo multiplayer 3D no navegador, com batalha de tanques e um modo FPS, hospedado pelo seu time com containers. Seus colegas abrem o link e jogam, sem instalar nada.
+<p align="center">
+  Tiro multiplayer no navegador, com as ferramentas que você usa no trabalho.<br>
+  FPS, Gun Game e batalha de tanques. Abra o link e jogue, sem instalar nada.
+</p>
+
+<p align="center">
+  <a href="https://infra-arena.gabsdevops.workers.dev"><b>Jogar agora</b></a> ·
+  <a href="#hospede-o-seu">Hospede o seu</a> ·
+  <a href="#fps">FPS</a> ·
+  <a href="#tanques">Tanques</a> ·
+  <a href="#desenvolvimento">Desenvolvimento</a>
+</p>
+
+| | |
+|---|---|
+| ![FPS no cluster Kubernetes](docs/assets/fps-cluster.jpg) | ![FPS na AWS](docs/assets/fps-aws.jpg) |
+| **FPS**, no cluster em que os pods caem e sobem | **AWS us-east-1**, aberta e vertical |
+| ![FPS no on-premise](docs/assets/fps-onprem.jpg) | ![Batalha de tanques](docs/assets/tanques.jpg) |
+| **On-premise**, só corredor de rack | **Tanques**, solo ou em times |
+
+| Modo | Pessoas | Como vence |
+|---|---|---|
+| FPS | até 10 | 20 eliminações, todos contra todos |
+| Gun Game | até 10 | Passar pelas nove armas, uma a cada 2 eliminações |
+| Tanques | até 12 | Mais eliminações, solo ou em times |
+
+Bots completam as vagas. Para chamar alguém, crie uma sala e mande o link `/g/CODIGO`.
+
+## Hospede o seu
 
 ```bash
 docker compose up -d --build
@@ -8,14 +38,58 @@ docker compose up -d --build
 
 Abra **http://localhost:7610**. Para jogar com o time, use o IP ou o domínio da máquina no lugar de `localhost`.
 
-Para jogar pela internet sem máquina própria, [publique na Cloudflare](docs/DEPLOY.md#cloudflare). Cabe no plano grátis. A nossa versão está em **https://infra-arena.gabsdevops.workers.dev**.
+Sem máquina própria, [publique na Cloudflare](docs/DEPLOY.md#cloudflare); cabe no plano grátis. HTTPS, túnel, variáveis e [quantas pessoas cada opção aguenta](docs/DEPLOY.md#capacidade) estão em [docs/DEPLOY.md](docs/DEPLOY.md).
 
-| Endereço | O que é |
+## FPS
+
+| Ação | Teclado e mouse | Controle |
+|---|---|---|
+| Mover e mirar | WASD e mouse | Analógicos |
+| Atirar / Aproximar | Botão esquerdo / direito | RT / LT |
+| Pular / Dash | Espaço / Shift | A / B |
+| Trocar arma | 1 a 9, Q ou roda | Y |
+| Granada | G | RB |
+| Marreta | F | X |
+
+A granada é a **fork bomb**: quica, explode 1,5 s depois de lançada e pega quem estiver à vista em até 4,5 m, menos quem lançou. São 2 por vida e mais 1 a cada eliminação, até 3. Não existe no Gun Game. Os números ficam em `NADE`, em `src/shared/fps/content.ts`.
+
+Bases verdes lançam para o andar de cima. O botão direito aproxima a mira; na Lambda, vira luneta. A versão do robô sobe com eliminações, como nos tanques. Sensibilidade e campo de visão ficam em Opções. O canto superior esquerdo mostra FPS e atraso da rede (ms), nos dois modos; dá para desligar em Opções.
+
+Quem cai recebe um erro ligado à tecnologia que derrubou, como OOMKilled ou `panicked at unwrap()`. Cabeça é Kernel panic, e três quedas seguidas sem derrubar ninguém viram CrashLoopBackOff. Vale nos tanques também; a lista fica em `src/shared/errors.ts`.
+
+### Armas
+
+| Arma | Estilo | Destaque |
+|---|---|---|
+| Go | Metralhadora | Munição infinita; todos nascem com ela |
+| Rust | Escopeta | Nove chumbos, para perto |
+| Lambda | Sniper | Carrega antes de atirar; o tiro seguinte sai mais rápido |
+| Docker | Lança-contêiner | Explode no impacto |
+| OpenTelemetry | Rifle de sinais | Três tiros por disparo |
+| Python | Revólver | Poucos tiros, cada um dói muito |
+| Kubernetes | Minigun | Gira antes de atirar e deixa você mais lento |
+| Prometheus | Lança-chamas | Muito dano até uns 5 m, nada além de 11 m |
+| Terraform | Marreta | Sempre com você; o golpe avança e pega todos à frente |
+
+Go e Terraform vêm com o robô; as outras ficam no mapa. Os números estão em `WEAPONS`, em `src/shared/fps/content.ts`.
+
+### Mapas
+
+| Mapa | Proposta |
 |---|---|
-| `/` | Tanques, solo ou em times (9 tanques, 4 mapas, até 12 por sala), FPS todos contra todos e Gun Game (até 10). Bots completam as vagas |
-| `/g/CODIGO` | Convite direto para uma sala |
+| Cluster Kubernetes | Vivo: 20 pods mudam de lugar durante a partida, e um node pode ficar `NotReady` |
+| AWS us-east-1 | Aberto, com ilhas em três alturas e pontes estreitas; bom para tiro de longe |
+| On-premise | Fechado, com teto, corredores de racks e uma passarela; bom para briga de perto |
 
-## Como jogar
+No cluster, a cada 8 s alguns pods caem e outros sobem em lugares vagos, sempre com 3 s de aviso: vermelho vai cair, amarelo vai subir. Quem estiver no lugar de um pod novo sobe com ele. De cinco em cinco trocas, um node sai do ar, perde todos os pods e volta duas trocas depois. As regras ficam em `src/shared/fps/pods.ts`.
+
+O jogo rápido sorteia o mapa, e a sala deixa escolher. As plantas ficam em `src/shared/fps/maps.ts` (a do cluster, em `content.ts`) e a aparência em `src/client/fps/themes.ts`.
+
+### Gun Game
+
+Nos mesmos mapas, todos começam com a mesma arma e ganham a próxima a cada 2 eliminações: Go, Rust, Kubernetes, Docker, Prometheus, OpenTelemetry, Python, Lambda e, por fim, a marreta do Terraform. Vence quem completar as nove, com 18 eliminações. A munição não acaba e a versão do robô não dá vantagem. A ordem e a quantidade ficam em `LADDER` e `RUNG`, em `src/shared/fps/content.ts`; se mudar, ajuste a meta de `gungame` em `src/shared/content.ts`.
+
+## Tanques
 
 | Ação | Teclado e mouse | Controle |
 |---|---|---|
@@ -46,68 +120,7 @@ Cada tanque homenageia uma tecnologia. Causar dano carrega o Super.
 - **Recuperação:** a vida volta depois de 4 s fora de combate.
 - **Mapas:** Datacenter, Dashboard do Grafana, Cluster Kubernetes e Landscape da CNCF. As caixas quebram.
 
-O esconderijo é aplicado no navegador: o servidor envia a posição de todos, então um cliente modificado consegue ver quem está na nuvem.
-
-## FPS
-
-Primeira pessoa, todos contra todos, em três mapas. Vence quem fizer 20 eliminações ou estiver na frente depois de 5 minutos.
-
-| Ação | Teclado e mouse | Controle |
-|---|---|---|
-| Mover e mirar | WASD e mouse | Analógicos |
-| Atirar / Aproximar | Botão esquerdo / direito | RT / LT |
-| Pular / Dash | Espaço / Shift | A / B |
-| Trocar arma | 1 a 9, Q ou roda | Y |
-| Granada | G | RB |
-| Marreta | F | X |
-
-| Arma | Tipo | Onde |
-|---|---|---|
-| Go | Metralhadora, munição infinita | Você já começa com ela |
-| Rust | Escopeta | Em quatro pontos do mapa |
-| Lambda | Sniper que carrega antes de atirar. Depois do primeiro tiro fica quente e sai mais rápido | No topo do control plane |
-
-A granada é a **fork bomb**: quica, explode 1,5 s depois de lançada e pega quem estiver à vista em até 4,5 m, menos quem lançou. São 2 por vida e mais 1 a cada eliminação, até 3. Não existe no Gun Game. Os números ficam em `NADE`, em `src/shared/fps/content.ts`.
-
-Bases verdes lançam para o andar de cima. O botão direito aproxima a mira; na Lambda, vira luneta. A versão do robô sobe com eliminações, como nos tanques. Sensibilidade e campo de visão ficam em Opções. O canto superior esquerdo mostra FPS e atraso da rede (ms), nos dois modos; dá para desligar em Opções.
-
-**Quem decide o quê:** mira, movimento, efeito do tiro e aviso de acerto aparecem no navegador, na hora. A decisão sobre acerto, dano e munição é do servidor, que volta até 400 ms no tempo para conferir o que estava na sua tela. Nos testes com rede simulada, isso cobre 220 ms de atraso com oscilação de 40 ms. O preço é ser atingido, às vezes, logo depois de se esconder. O servidor envia a posição de todos, então um cliente modificado consegue ver através das paredes.
-
-Quem cai recebe um erro ligado à tecnologia que derrubou, como OOMKilled ou `panicked at unwrap()`. Cabeça é Kernel panic, e três quedas seguidas sem derrubar ninguém viram CrashLoopBackOff. Vale nos tanques também; a lista fica em `src/shared/errors.ts`.
-
-### Mapas
-
-| Mapa | Proposta |
-|---|---|
-| Cluster Kubernetes | Vivo: 20 pods mudam de lugar durante a partida, e um node pode ficar `NotReady` |
-| AWS us-east-1 | Aberto, com ilhas em três alturas e pontes estreitas; bom para tiro de longe |
-| On-premise | Fechado, com teto, corredores de racks e uma passarela; bom para briga de perto |
-
-No cluster, a cada 8 s alguns pods caem e outros sobem em lugares vagos, sempre com 3 s de aviso: vermelho vai cair, amarelo vai subir. Quem estiver no lugar de um pod novo sobe com ele. De cinco em cinco trocas, um node sai do ar, perde todos os pods e volta duas trocas depois. As regras ficam em `src/shared/fps/pods.ts`.
-
-O jogo rápido sorteia o mapa, e a sala deixa escolher. As plantas ficam em `src/shared/fps/maps.ts` (a do cluster, em `content.ts`) e a aparência em `src/client/fps/themes.ts`.
-
-### Armas
-
-| Arma | Estilo | Destaque |
-|---|---|---|
-| Go | Metralhadora | Munição infinita; todos nascem com ela |
-| Rust | Escopeta | Nove chumbos, para perto |
-| Lambda | Sniper | Carrega antes de atirar; o tiro seguinte sai mais rápido |
-| Docker | Lança-contêiner | Explode no impacto |
-| OpenTelemetry | Rifle de sinais | Três tiros por disparo |
-| Python | Revólver | Poucos tiros, cada um dói muito |
-| Kubernetes | Minigun | Gira antes de atirar e deixa você mais lento |
-| Prometheus | Lança-chamas | Muito dano até uns 5 m, nada além de 11 m |
-| Terraform | Marreta | Sempre com você; o golpe avança e pega todos à frente |
-
-Go e Terraform vêm com o robô; as outras ficam no mapa. Os números estão em `WEAPONS`, em `src/shared/fps/content.ts`.
-
-### Gun Game
-
-Nos mesmos mapas, todos começam com a mesma arma e ganham a próxima a cada 2 eliminações: Go, Rust, Kubernetes, Docker, Prometheus, OpenTelemetry, Python, Lambda e, por fim, a marreta do Terraform. Vence quem completar as nove, com 18 eliminações. A munição não acaba e a versão do robô não dá vantagem. A ordem e a quantidade ficam em `LADDER` e `RUNG`, em `src/shared/fps/content.ts`; se mudar, ajuste a meta de `gungame` em `src/shared/content.ts`.
-
-## Desenvolvimento do jogo
+## Desenvolvimento
 
 ```bash
 cd apps/game
@@ -138,6 +151,18 @@ cd e2e && bun install && ARENA_URL=http://127.0.0.1:7620 bunx playwright test
 
 Para conferir a versão publicada, aponte `ARENA_URL` para o endereço dela e rode `bunx playwright test -g "próprio tiro|primeira vez|inexistente|FPS: o tiro"`. O teste do tiro soma 150 ms de rede e mede quanto o projétil demora para aparecer na tela.
 
-Teste de carga com 40 clientes: `bun run load` em `apps/game`, com o servidor no ar.
+### Rede
 
-Design: [jogo base e próximas etapas](docs/superpowers/specs/2026-12-23-arena-jogo-base-design.md) e [elenco, evolução e mapas](docs/superpowers/specs/2026-12-24-elenco-tech-e-evolucao.md). Hospedagem: [docs/DEPLOY.md](docs/DEPLOY.md).
+**Quem decide o quê:** mira, movimento, efeito do tiro e aviso de acerto aparecem no navegador, na hora. A decisão sobre acerto, dano e munição é do servidor, que volta até 400 ms no tempo para conferir o que estava na sua tela. Nos testes com rede simulada, isso cobre 220 ms de atraso com oscilação de 40 ms. O preço é ser atingido, às vezes, logo depois de se esconder. O servidor envia a posição de todos, então um cliente modificado consegue ver através das paredes e, nos tanques, dentro das nuvens.
+
+### Teste de carga
+
+Com o servidor no ar, em `apps/game`:
+
+```bash
+bun run load http://127.0.0.1:7620 20 40 fps
+```
+
+Os argumentos são endereço, segundos, clientes e modo (`fps`, `gungame`, `ffa` ou `teams`). Acima de 40 clientes, suba o servidor com `GAME_MAX_CONNECTIONS` e `GAME_MAX_ROOMS` maiores. Os resultados estão em [Capacidade](docs/DEPLOY.md#capacidade).
+
+Design: [jogo base e próximas etapas](docs/superpowers/specs/2026-12-23-arena-jogo-base-design.md) e [elenco, evolução e mapas](docs/superpowers/specs/2026-12-24-elenco-tech-e-evolucao.md).

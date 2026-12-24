@@ -2,6 +2,7 @@
 
 - **[Cloudflare](#cloudflare):** hospedado lá, sem máquina sua ligada. É o caminho para jogar pela internet.
 - **[Docker Compose](#docker-compose):** na sua infraestrutura.
+- **[Capacidade](#capacidade):** quantas pessoas cada opção aguenta.
 
 ## Cloudflare
 
@@ -95,3 +96,18 @@ docker compose -f docker-compose.yml -f docker-compose.online.yml up -d --build 
 ### Segurança
 
 Não há login: quem alcança a porta pode jogar. Para restringir, use a rede interna, uma VPN ou um proxy com autenticação, como o Cloudflare Access.
+
+## Capacidade
+
+| Onde | Limite medido | Uso recomendado |
+|---|---|---|
+| Docker ou Bun, FPS | 800 pessoas, com um núcleo a 97% | até 400 |
+| Docker ou Bun, tanques | 500 pessoas, com um núcleo a 94%; com 600 as jogadas já atrasam | até 250 |
+| Cloudflare | 40 pessoas no site, sem perda de ritmo. No runtime local, 100 passam e 200 não | até 40, o padrão |
+
+Medido em 24/12/2026 com `bun run load`: salas de 10 clientes que andam e atiram sem parar, 10 a 15 s por degrau. O servidor Bun rodou fora do contêiner, em uma máquina de 4 núcleos que também gerava a carga. A simulação usa um núcleo só, então mais núcleos não aumentam o limite; um núcleo mais rápido, sim.
+
+- **Mudar o teto:** o padrão é de 40 pessoas e 20 salas. Suba `GAME_MAX_CONNECTIONS` e `GAME_MAX_ROOMS`, tanto no `.env` do Docker quanto no ambiente do `npm run deploy` da Cloudflare.
+- **Rede:** cerca de 25 kB/s por pessoa no FPS e 33 kB/s nos tanques, sem contar compressão. São 100 Mbit/s para 400 pessoas no FPS.
+- **Memória:** até 75 MB no Bun em todos os testes.
+- **Cloudflare:** todas as salas dividem um Durable Object, que tem [limite flexível de 1.000 mensagens por segundo](https://developers.cloudflare.com/durable-objects/platform/limits/). Cada pessoa envia 30, então 40 pessoas já passam um pouco dele. Para ir além, o caminho é um objeto por sala. No plano grátis, a cota diária acaba antes: 40 pessoas a consomem em menos de 30 minutos.

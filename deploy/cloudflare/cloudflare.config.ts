@@ -12,8 +12,12 @@ export default defineConfig({
       notFoundHandling: "single-page-application",
       runWorkerFirst: ["/ws/game", "/api/game/*"],
     },
-    // Só para testes: partidas curtas com GAME_MATCH_SECONDS=20.
-    env: { MATCH_SECONDS: bindings.text(process.env.GAME_MATCH_SECONDS ?? "") },
+    // Vazio usa o padrão. GAME_MATCH_SECONDS=20 dá partidas curtas, para testes.
+    env: {
+      MATCH_SECONDS: bindings.text(process.env.GAME_MATCH_SECONDS ?? ""),
+      MAX_CONNECTIONS: bindings.text(process.env.GAME_MAX_CONNECTIONS ?? ""),
+      MAX_ROOMS: bindings.text(process.env.GAME_MAX_ROOMS ?? ""),
+    },
     exports: { Arena: exports.durableObject({ storage: "sqlite" }) },
   },
 });

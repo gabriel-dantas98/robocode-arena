@@ -9,7 +9,7 @@ const STALL_MS = 5000;
 export class Arena extends DurableObject<Env> {
   // Uma instância só: as salas vivem na memória dela, como no contêiner.
   private hub = createHub({
-    version: pkg.version, maxConnections: 40, maxRooms: 20, countdown: 3,
+    version: pkg.version, maxConnections: Number(this.env.MAX_CONNECTIONS) || 40, maxRooms: Number(this.env.MAX_ROOMS) || 20, countdown: 3,
     matchSeconds: Number(this.env.MATCH_SECONDS) || undefined,
     log: (level, msg, extra) => console.log(JSON.stringify({ level, msg, ...extra })),
   });
