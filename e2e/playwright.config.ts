@@ -8,7 +8,7 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   use: {
-    baseURL: process.env.LOBBY_URL || "http://127.0.0.1:7610",
+    baseURL: process.env.ARENA_URL || "http://127.0.0.1:7610",
     trace: "on",
     launchOptions: {
       ...(process.env.CHROMIUM_PATH && { executablePath: process.env.CHROMIUM_PATH }),

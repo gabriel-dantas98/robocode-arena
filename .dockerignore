@@ -1,9 +1,0 @@
-.git
-**/node_modules
-apps/game
-e2e
-recordings
-docs
-data
-**/build
-**/.gradle

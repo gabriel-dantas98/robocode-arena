@@ -1,10 +1,9 @@
 {
-  "name": "robocode-arena-e2e",
+  "name": "infra-arena-e2e",
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "playwright test",
-    "test:record": "playwright test --config=playwright.config.ts"
+    "test": "playwright test"
   },
   "devDependencies": {
     "@playwright/test": "^1.50.1"
