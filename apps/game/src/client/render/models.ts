@@ -178,6 +178,31 @@ const BUILD: Record<ClassId, (b: Parts, t: Parts) => void> = {
     t.tube("dark", 0.08, 1.7, 1.2, 0.84, 0).tube("shade", 0.13, 0.5, 0.66, 0.84, 0).tube("dark", 0.13, 0.22, 2.02, 0.84, 0, 6);
     t.tube("glow", 0.142, 0.05, 1.9, 0.84, 0, 6).tube("shade", 0.08, 0.5, 0.5, 1.08, 0.2).tube("glow", 0.07, 0.04, 0.77, 1.08, 0.2);
   },
+  // Um telescópio em tripé: a luneta em gomos, que alarga até a lente, é o canhão.
+  otel(b, t) {
+    tracks(b, 2, 0.48, 0.36, 0.72, 5);
+    b.prism("paint", [[-0.95, 0.22], [0.9, 0.22], [1.06, 0.44], [0.78, 0.62], [-0.95, 0.62]], 1.1);
+    b.box("glow", 0.05, 0.06, 0.6, 1.0, 0.44, 0);
+    t.drum("shade", 0.5, 0.58, 0.16, 0, 0.72, 0, 10);
+    for (const a of [0.7, -0.7, Math.PI]) {
+      const leg = new CylinderGeometry(0.07, 0.09, 0.62, 6);
+      leg.rotateZ(0.5).translate(0.2, 1.02, 0);
+      t.add("dark", leg, 0, 0, 0, a);
+    }
+    t.ball("paint", 0.26, 0, 1.3, 0);
+    // Gomos: [material, raio atrás, raio na frente, comprimento, posição no eixo].
+    const tilt = 0.16;
+    for (const [slot, r0, r1, len, d] of [
+      ["dark", 0.17, 0.17, 0.2, -1.02], ["accent", 0.22, 0.24, 0.5, -0.7], ["shade", 0.29, 0.29, 0.1, -0.42],
+      ["paint", 0.27, 0.31, 0.72, 0], ["shade", 0.37, 0.37, 0.1, 0.4], ["accent", 0.35, 0.41, 0.8, 0.84],
+      ["dark", 0.48, 0.48, 0.16, 1.3], ["glow", 0.38, 0.38, 0.05, 1.38],
+    ] as const) {
+      const g = new CylinderGeometry(r1, r0, len, 12);
+      g.translate(0, d, 0).rotateZ(-Math.PI / 2 + tilt);
+      t.add(slot, g, 0.12, 1.42, 0);
+    }
+    t.tube("dark", 0.07, 0.5, -0.2, 1.78, 0, 8).tube("glow", 0.06, 0.04, 0.06, 1.78, 0, 8);
+  },
 };
 /** Peças que cada versão acrescenta, na escala do tanque. */
 function upgrades(b: Parts, t: Parts, level: number, r: number) {

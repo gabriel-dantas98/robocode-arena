@@ -4,7 +4,7 @@ import {
 } from "./content";
 import type { Body, BulletKind, Input, SimEvent, State, Tank } from "./sim";
 
-export const PROTOCOL = 3;
+export const PROTOCOL = 4;
 
 export type Profile = { name: string; color: string; cls: ClassId };
 export type RoomConfig = { mode: ModeId; fill: number; level: BotLevel; pub: boolean; map: MapChoice };
@@ -182,7 +182,7 @@ export const decodeTank = (r: TankRow): NetTank => ({
   id: r[0], x: r[1] / 100, z: r[2] / 100, vx: r[3] / 10, vz: r[4] / 10, body: r[5] / 1000, turret: r[6] / 1000,
   hp: r[7], shield: r[8], flags: r[9], cls: CLASS_IDS[r[9] >> CLASS_SHIFT], level: (r[9] >> LEVEL_SHIFT) & 7,
 });
-export const BULLET_KINDS: BulletKind[] = ["shot", "poison", "container", "layer", "alert", "pod"];
+export const BULLET_KINDS: BulletKind[] = ["shot", "poison", "container", "layer", "alert", "pod", "span", "trace"];
 
 /** Parte igual para todos os jogadores da sala. */
 export type SharedSnap = Omit<SnapMsg, "a" | "me" | "w" | "S" | "E">;

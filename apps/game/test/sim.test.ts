@@ -22,6 +22,29 @@ const hp = (c: ClassId) => CLASSES[c].hp, dmg = (c: ClassId) => CLASSES[c].attac
 const D = hp("docker"), P = hp("prometheus");
 const evs = (s: State, k: string) => s.events.filter((e) => e.k === k) as any[];
 
+const superReady = (cls: ClassId) => { const x = setup("ffa", cls); x.t1.charge = 1; return x; };
+
+describe("Distributed Trace", () => {
+  test("atravessa parede, fere uma vez, revela o alvo e some na borda", () => {
+    const { s, t1, t2 } = superReady("otel");
+    put(t1, -26.05, 0); put(t2, -21.5, 0);
+    run(s, 1, 1, { ability: true, aim: 0 });
+    run(s, ticks(0.5), 1);
+    expect(t2.hp).toBe(D - RULES.traceDamage);
+    expect(t2.revealT).toBeGreaterThan(RULES.markTime - 1);
+    run(s, ticks(2), 1);
+    expect([t2.hp <= D - RULES.traceDamage, s.bullets.length]).toEqual([true, 0]);
+  });
+  test("o Borrow Checker devolve o feixe", () => {
+    const { s, t1, t2 } = superReady("otel");
+    t2.cls = "rust"; t2.ownT = 2;
+    put(t1, -20, 25); put(t2, -10, 25);
+    run(s, 1, 1, { ability: true, aim: 0 });
+    run(s, ticks(0.8), 1);
+    expect([t2.hp, t1.hp < hp("otel")]).toEqual([D, true]);
+  });
+});
+
 describe("mapas", () => {
   for (const m of Object.values(MAPS)) test(m.name, () => {
     const w = { map: m, crates: m.crates.map(() => ({ hp: 1 })) }, all = [...m.walls, ...m.crates];
@@ -114,6 +137,26 @@ describe("ataques", () => {
       run(s, 1, 1, { fire: true, aim: 0, dist: 4.5 });
       run(s, ticks(0.8), 1);
       expect(t2.hp < D).toBe(passes);
+    }
+  });
+  test("o span do OpenTelemetry atravessa tanques, para na parede e só a v3 fura caixas", () => {
+    const { s, t1, t2 } = setup("ffa", "otel");
+    const t3 = addTank(s, { id: 3, cls: "docker", team: 2 });
+    t3.protT = 0;
+    put(t1, -20, 25); put(t2, -12, 25); put(t3, -6, 25);
+    run(s, 1, 1, { fire: true, aim: 0 });
+    run(s, ticks(0.8), 1);
+    expect([t2.hp, t3.hp]).toEqual([D - dmg("otel"), D - dmg("otel")]);
+    expect([t1.shots, t1.hits]).toEqual([1, 1]);
+    const c = MAPS.datacenter.crates[0];
+    for (const level of [1, 3]) {
+      const a = setup("ffa", "otel");
+      a.t1.level = level;
+      put(a.t1, c.x, c.z + 4); put(a.t2, c.x, c.z - 4);
+      run(a.s, 1, 1, { fire: true, aim: -Math.PI / 2 });
+      run(a.s, ticks(0.8), 1);
+      expect(a.t2.hp < D).toBe(level === 3);
+      expect(a.s.crates[0].hp > 0).toBe(level === 1);
     }
   });
   test("sem fogo amigo em times", () => {

@@ -25,8 +25,8 @@ const GROUND = new Plane(UP, -0.8);
 
 type ZoneEntry = { root: Group; fill: Mesh<BufferGeometry, MeshBasicMaterial>; block: Mesh; big: boolean };
 /** Comprimento e largura do projétil por tipo. */
-const SHAPE: Record<BulletKind, [number, number]> = { shot: [1, 1.1], poison: [0.7, 2], container: [0.6, 3], layer: [0.45, 1.3], alert: [0.7, 1.7], pod: [0.8, 0.9] };
-const TINT: Partial<Record<BulletKind, string>> = { poison: "#9dff3c", alert: "#ff4a2e" };
+const SHAPE: Record<BulletKind, [number, number]> = { shot: [1, 1.1], poison: [0.7, 2], container: [0.6, 3], layer: [0.45, 1.3], alert: [0.7, 1.7], pod: [0.8, 0.9], span: [2, 1.2], trace: [3, 5] };
+const TINT: Partial<Record<BulletKind, string>> = { poison: "#9dff3c", alert: "#ff4a2e", trace: "#ffb01f" };
 
 /** Marca quem o jogador não pode ver. Aliados e o próprio nunca somem. */
 export function hide(map: MapId, tanks: ViewTank[], me: number): void {

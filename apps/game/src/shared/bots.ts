@@ -282,6 +282,7 @@ export class Bot {
       case "terraform": return dist < CLASSES.terraform.attack.range;
       case "lambda": return dist > 7 || hp < 0.4;
       case "prometheus": return dist < 30;
+      case "otel": return dist < 22;
     }
   }
 

@@ -466,7 +466,7 @@ class App {
     const seed = (Math.random() * 1e9) | 0, map = MAP_IDS[seed % MAP_IDS.length], s = createState({ mode: "ffa", seed, map, duration: 1e6, goal: 1e6 });
     this.arena.setMap(map);
     const bots = new Map<number, Bot>(), info = new Map<number, { name: string; color: string }>();
-    for (let i = 1; i <= 8; i++) {
+    for (let i = 1; i <= CLASS_IDS.length; i++) {
       addTank(s, { id: i, cls: CLASS_IDS[i % CLASS_IDS.length] });
       bots.set(i, new Bot("mid", seed + i));
       info.set(i, { name: BOT_NAMES[i], color: COLORS[(seed + i * 3) % COLORS.length] });

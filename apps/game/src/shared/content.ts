@@ -3,7 +3,7 @@ export const TICK_RATE = 60;
 export const DT = 1 / TICK_RATE;
 export const MAX_TANKS = 12;
 
-export type ClassId = "rust" | "go" | "python" | "docker" | "kubernetes" | "terraform" | "lambda" | "prometheus";
+export type ClassId = "rust" | "go" | "python" | "docker" | "kubernetes" | "terraform" | "lambda" | "prometheus" | "otel";
 export type Attack = {
   text: string;
   damage: number;
@@ -105,6 +105,14 @@ export const CLASSES: Record<ClassId, ClassDef> = {
     super: { name: "Alertmanager", text: "Revela todos os inimigos por 5 s e dispara cinco alertas teleguiados.", cost: 160 },
     v3: "O tiro ricocheteia três vezes e causa mais dano.", v4: "Dispara oito alertas.", range: 21,
   },
+  otel: {
+    id: "otel", name: "OpenTelemetry", kind: "Cloud Native", role: "Canhão perfurante", accent: "#f5a800",
+    blurb: "Se não gerou trace, não aconteceu.",
+    hp: 138, speed: 10, radius: 1,
+    attack: attack({ text: "Um span que atravessa todos os tanques no caminho.", damage: 33, speed: 56, range: 28, reload: 1.4, interval: 0.5 }),
+    super: { name: "Distributed Trace", text: "Um feixe largo que atravessa paredes e revela por 5 s quem acertar.", cost: 160 },
+    v3: "O span também atravessa caixas e causa mais dano.", v4: "Dispara três feixes em leque.", range: 17,
+  },
 };
 export const CLASS_IDS = Object.keys(CLASSES) as ClassId[];
 export const isClass = (v: unknown): v is ClassId => typeof v === "string" && Object.hasOwn(CLASSES, v);
@@ -135,6 +143,7 @@ export const RULES = {
   blockDelay: 0.6, blockRadius: [2.3, 3.1],
   destroyDelay: 1.1, destroyRadius: [5.2, 6.8], destroyDamage: 110,
   alerts: [5, 8], alertDamage: 13, alertSpeed: 21, alertTurn: 4.2, markTime: 5,
+  traces: [1, 3], traceDamage: 62, traceSpeed: 40, traceRange: 46, traceRadius: 0.8,
   layers: [5, 8], layerDamage: 12,
   poisonTime: 3, poisonTick: 0.5, poisonDamage: 4.5,
   bulletRadius: 0.2,

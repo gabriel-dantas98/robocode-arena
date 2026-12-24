@@ -23,6 +23,7 @@ Depois, o jogo passou a se chamar **infra-arena** e deixou de conviver com o Rob
 | Terraform | Artilharia | Bloco lançado por cima das paredes | terraform destroy: o plan marca a área, o apply explode |
 | Lambda | Assassino | Trio rápido de perto | Scale to Zero: some, e o próximo ataque dobra |
 | Prometheus | Atirador | Tiro longo e forte | Alertmanager: revela inimigos e dispara alertas teleguiados |
+| OpenTelemetry | Canhão perfurante | Span que atravessa os tanques no caminho | Distributed Trace: feixe largo que atravessa paredes e revela quem acerta |
 
 ## Evolução na partida
 Eliminação vale 2 de XP (mais 1 por versão que o alvo tiver acima da sua) e assistência vale 1. Não se perde ao cair.

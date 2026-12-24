@@ -45,7 +45,7 @@ export function garage(me: Profile, o: { done: (p: Profile) => void; back: Fn; p
   const draw = () => {
     const c = CLASSES[p.cls], n = (v: number) => v.toLocaleString("pt-BR");
     detail.replaceChildren(
-      el("p", { cls: "blurb" }, c.blurb),
+      el("p", { cls: "blurb" }, el("b", {}, c.kind), ` ${c.blurb}`),
       bar("Vida", c.hp, 240, n(c.hp)), bar("Velocidade", c.speed, 13.2, n(c.speed)), bar("Alcance", c.attack.range, 34, `${n(c.attack.range)} m`),
       el("dl", { cls: "kit", style: `--c:${c.accent}` },
         el("dt", {}, "Ataque"), el("dd", {}, c.attack.text),
@@ -55,7 +55,7 @@ export function garage(me: Profile, o: { done: (p: Profile) => void; back: Fn; p
     for (const b of colors.children) b.setAttribute("aria-pressed", String((b as HTMLElement).dataset.id === p.color));
     o.preview(p);
   };
-  classes.append(...CLASS_IDS.map((id) => el("button", { type: "button", "data-id": id, style: `--c:${CLASSES[id].accent}`, onclick: () => { p.cls = id; draw(); } }, el("b", {}, CLASSES[id].name), el("small", {}, CLASSES[id].kind), el("span", {}, CLASSES[id].role))));
+  classes.append(...CLASS_IDS.map((id) => el("button", { type: "button", "data-id": id, style: `--c:${CLASSES[id].accent}`, onclick: () => { p.cls = id; draw(); } }, el("b", {}, CLASSES[id].name), el("span", {}, CLASSES[id].role))));
   colors.append(...COLORS.map((c, i) => el("button", { type: "button", "data-id": c, style: `--c:${c}`, "aria-label": `Cor ${i + 1}`, onclick: () => { p.color = c; draw(); } })));
   draw();
   const submit = () => {
@@ -65,7 +65,7 @@ export function garage(me: Profile, o: { done: (p: Profile) => void; back: Fn; p
   };
   return el("section", { cls: "screen side" }, el("h2", {}, "Garagem"),
     el("form", { onsubmit: (e: Event) => { e.preventDefault(); submit(); } },
-      field("Nick", name), error, classes, detail, field("Cor", colors),
+      field("Nick", name), error, classes, field("Cor", colors), detail,
       el("div", { cls: "row" }, el("button", { type: "submit", cls: "btn main" }, o.action), back(o.back))));
 }
 

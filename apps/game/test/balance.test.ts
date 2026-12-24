@@ -15,7 +15,7 @@ test("dificuldade maior vence", () => {
 test("equilíbrio entre classes", () => {
   const k: Record<string, number> = {};
   for (let seed = 20; seed < 32; seed++)
-    for (const t of match(["mid"], "ffa", seed, 8, 150, MAP_IDS[seed % 4]).s.tanks) k[t.cls] = (k[t.cls] ?? 0) + t.kills;
+    for (const t of match(["mid"], "ffa", seed, 9, 150, MAP_IDS[seed % 4]).s.tanks) k[t.cls] = (k[t.cls] ?? 0) + t.kills;
   console.log("eliminações por classe", k);
   const v = Object.values(k);
   expect(Math.max(...v) / Math.min(...v)).toBeLessThan(1.8);

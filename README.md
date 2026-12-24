@@ -12,7 +12,7 @@ Para jogar pela internet, veja [Cloudflare Tunnel](docs/DEPLOY.md#jogar-pela-int
 
 | Endereço | O que é |
 |---|---|
-| `/` | Mata-mata solo e em times, com 8 tanques, 4 mapas, até 12 por sala e bots |
+| `/` | Mata-mata solo e em times, com 9 tanques, 4 mapas, até 12 por sala e bots |
 | `/g/CODIGO` | Convite direto para uma sala |
 
 ## Como jogar
@@ -38,6 +38,7 @@ Cada tanque homenageia uma tecnologia. Causar dano carrega o Super.
 | Terraform | Artilharia por cima das paredes | **terraform destroy:** marca uma área e a explode |
 | Lambda | Assassino | **Scale to Zero:** some, e o próximo ataque causa o dobro |
 | Prometheus | Atirador | **Alertmanager:** revela os inimigos e dispara alertas teleguiados |
+| OpenTelemetry | Canhão perfurante, em forma de telescópio | **Distributed Trace:** feixe que atravessa paredes e revela quem acerta |
 
 - **Evolução:** eliminações e assistências sobem a versão do seu tanque, em semver: assistência é patch, eliminação é minor e evolução é major (de v1.0.0 a v4.0.0 LTS). Cada major dá mais vida e dano, muda o visual e libera uma melhoria: mais munição (v2), ataque melhor (v3) e Super melhor (v4 LTS). Derrubar alguém mais evoluído vale mais.
 - **Munição:** as cargas voltam sozinhas.

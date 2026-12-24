@@ -103,7 +103,8 @@ export class Sound {
         case "docker": this.tone({ f: 170, to: 38, t: 0.3, v: 0.75 }, o); this.hiss({ t: 0.2, v: 0.4, f: 1500, to: 200 }, o); break;
         case "kubernetes": this.tone({ f: 440, to: 150, t: 0.12, type: "square", v: 0.16, cut: 2400 }, o); this.tone({ f: 660, to: 220, t: 0.1, type: "triangle", v: 0.2 }, o); break;
         case "terraform": this.tone({ f: 120, to: 420, t: 0.16, type: "triangle", v: 0.42 }, o); this.hiss({ t: 0.14, v: 0.3, f: 900 }, o); break;
-        case "prometheus": this.tone({ f: 300, to: 52, t: 0.26, type: "triangle", v: 0.62 }, o); this.hiss({ t: 0.18, v: 0.52, f: 4200, to: 500 }, o); this.tone({ f: 1900, to: 500, t: 0.12, v: 0.08 }, o);
+        case "prometheus": this.tone({ f: 300, to: 52, t: 0.26, type: "triangle", v: 0.62 }, o); this.hiss({ t: 0.18, v: 0.52, f: 4200, to: 500 }, o); this.tone({ f: 1900, to: 500, t: 0.12, v: 0.08 }, o); break;
+        case "otel": this.tone({ f: 740, to: 185, t: 0.24, type: "sawtooth", v: 0.2, cut: 2200 }, o); this.tone({ f: 150, to: 48, t: 0.2, v: 0.5 }, o); this.hiss({ t: 0.1, v: 0.25, f: 3600 }, o);
       }
     });
   }
@@ -135,7 +136,8 @@ export class Sound {
         case "kubernetes": arp([62, 69, 74, 81], 0.07, "square", 0.12); break;
         case "terraform": for (let i = 0; i < 4; i++) this.tone({ f: 520, t: 0.12, type: "square", v: 0.12, cut: 1800, at: t + i * 0.26 }, o); break;
         case "lambda": this.tone({ f: 1500, to: 160, t: 0.4, type: "sine", v: 0.22 }, o); this.hiss({ t: 0.4, v: 0.25, f: 6000, to: 300 }, o); break;
-        case "prometheus": for (let i = 0; i < 3; i++) this.tone({ f: 980, to: 740, t: 0.12, type: "square", v: 0.13, cut: 2600, at: t + i * 0.13 }, o);
+        case "prometheus": for (let i = 0; i < 3; i++) this.tone({ f: 980, to: 740, t: 0.12, type: "square", v: 0.13, cut: 2600, at: t + i * 0.13 }, o); break;
+        case "otel": arp([59, 66, 71, 78], 0.05, "sawtooth", 0.14); this.tone({ f: 70, to: 34, t: 0.7, v: 0.7 }, o);
       }
     });
   }

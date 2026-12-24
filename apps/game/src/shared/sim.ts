@@ -57,7 +57,7 @@ export type Tank = Body & {
   shots: number; hits: number;
   hurtBy: { id: number; tick: number }[];
 };
-export type BulletKind = "shot" | "poison" | "container" | "layer" | "alert" | "pod";
+export type BulletKind = "shot" | "poison" | "container" | "layer" | "alert" | "pod" | "span" | "trace";
 export type Bullet = {
   id: number; owner: number; team: number; kind: BulletKind;
   x: number; z: number; vx: number; vz: number;
@@ -66,6 +66,10 @@ export type Bullet = {
   sup: boolean;
   /** Tanque que este projétil ignora. */
   skip: number;
+  /** O que um tiro perfurante já feriu: tanques, e pods com sinal negativo. */
+  seen: number[];
+  /** Atravessa caixas. */
+  drill: boolean;
   /** Camadas soltas ao se abrir. */
   layers: number;
 };
@@ -416,9 +420,14 @@ function advance(s: State, w: World, b: Bullet, dist: number): boolean {
   const speed = Math.hypot(b.vx, b.vz);
   const n = Math.max(1, Math.ceil(dist / 0.3));
   const h = dist / speed / n;
-  const r = RULES.bulletRadius;
+  const trace = b.kind === "trace", pierce = trace || b.kind === "span";
+  const r = trace ? RULES.traceRadius : RULES.bulletRadius;
   for (let k = 0; k < n; k++) {
-    for (const axis of ["x", "z"] as const) {
+    if (trace) {
+      b.x += b.vx * h;
+      b.z += b.vz * h;
+      if (Math.abs(b.x) > w.map.hw || Math.abs(b.z) > w.map.hd) return false;
+    } else    for (const axis of ["x", "z"] as const) {
       const v = axis === "x" ? "vx" : "vz";
       const old = b[axis];
       b[axis] += b[v] * h;
@@ -428,6 +437,8 @@ function advance(s: State, w: World, b: Bullet, dist: number): boolean {
       if (crate >= 0) {
         s.events.push({ k: "puff", x: b.x, z: b.z });
         hitCrate(s, crate, b.damage);
+        // Destrói a caixa inteira e segue.
+        if (b.drill) { hitCrate(s, crate, RULES.crateHp); continue; }
         return false;
       }
       if (b.bounces <= 0) {
@@ -439,25 +450,31 @@ function advance(s: State, w: World, b: Bullet, dist: number): boolean {
       s.events.push({ k: "bounce", x: b.x, z: b.z });
     }
     for (const t of s.tanks) {
-      if (!t.alive || t.leapT > 0 || t.id === b.skip || !foe(b, t)) continue;
+      if (!t.alive || t.leapT > 0 || t.id === b.skip || b.seen.includes(t.id) || !foe(b, t)) continue;
       const rr = CLASSES[t.cls].radius + r;
       if ((t.x - b.x) ** 2 + (t.z - b.z) ** 2 >= rr * rr) continue;
       if (t.ownT > 0) {
         // Borrow Checker: o tiro muda de dono e volta.
-        Object.assign(b, { owner: t.id, team: t.team, vx: -b.vx, vz: -b.vz, life: Math.max(b.life, 0.6), skip: 0 });
+        Object.assign(b, { owner: t.id, team: t.team, vx: -b.vx, vz: -b.vz, life: Math.max(b.life, 0.6), skip: 0, seen: [] });
         s.events.push({ k: "own", id: t.id, x: b.x, z: b.z });
         break;
       }
-      damage(s, t, b.damage, b.owner, { a: Math.atan2(b.vz, b.vx), x: b.x, z: b.z, sup: b.sup, extra: b.kind === "layer" });
+      damage(s, t, b.damage, b.owner, { a: Math.atan2(b.vz, b.vx), x: b.x, z: b.z, sup: b.sup, extra: b.kind === "layer" || b.seen.length > 0 });
       if (b.kind === "poison" && t.alive && t.protT <= 0) t.poison = { by: b.owner, t: RULES.poisonTime };
+      if (pierce) {
+        b.seen.push(t.id);
+        if (trace && t.alive) t.revealT = Math.max(t.revealT, RULES.markTime);
+        continue;
+      }
       b.skip = t.id;
       return false;
     }
     for (const p of s.pods) {
-      if (p.hp <= 0 || b.owner === p.owner || (b.team >= 0 && b.team === p.team)) continue;
+      if (p.hp <= 0 || b.seen.includes(-p.id) || b.owner === p.owner || (b.team >= 0 && b.team === p.team)) continue;
       if ((p.x - b.x) ** 2 + (p.z - b.z) ** 2 >= (RULES.podRadius + r) ** 2) continue;
       s.events.push({ k: "puff", x: b.x, z: b.z });
       hitPod(s, p, b.damage);
+      if (pierce) { b.seen.push(-p.id); continue; }
       return false;
     }
   }
@@ -535,7 +552,7 @@ function blast(s: State, w: World, o: { owner: number; team: number; x: number; 
 
 const bullet = (s: State, t: { id: number; team: number }, x: number, z: number, a: number, speed: number, range: number, o: Partial<Bullet> & { damage: number }): Bullet => ({
   id: s.nextId++, owner: t.id, team: t.team, kind: "shot", x, z, vx: Math.cos(a) * speed, vz: Math.sin(a) * speed,
-  life: range / speed, bounces: 0, sup: false, skip: 0, layers: 0, ...o,
+  life: range / speed, bounces: 0, sup: false, skip: 0, seen: [], drill: false, layers: 0, ...o,
 });
 /** Sai do centro até a boca do cano, para não atirar através de paredes finas. */
 function launch(s: State, w: World, b: Bullet, muzzle: number): void {
@@ -577,8 +594,8 @@ function fire(s: State, w: World, t: Tank, dist: number): void {
     const side = t.cls === "go" ? (t.burst % 2 ? 0.22 : -0.22) : m * a.lane;
     const x = t.x - Math.sin(t.turret) * side, z = t.z + Math.cos(t.turret) * side;
     launch(s, w, bullet(s, t, x, z, ang, a.speed, a.range, {
-      kind: t.cls === "python" ? "poison" : t.cls === "docker" ? "container" : "shot",
-      damage: dmg * (evolved && t.cls === "prometheus" ? 1.15 : 1),
+      kind: t.cls === "python" ? "poison" : t.cls === "docker" ? "container" : t.cls === "otel" ? "span" : "shot",
+      damage: dmg * (evolved && (t.cls === "prometheus" || t.cls === "otel") ? 1.15 : 1), drill: evolved && t.cls === "otel",
       bounces: a.bounces + (evolved && t.cls === "prometheus" ? 2 : 0),
       layers: t.cls === "docker" ? tier(RULES.layers, t.level, 3) : 0,
     }), c.radius + 0.5);
@@ -630,6 +647,12 @@ function cast(s: State, w: World, t: Tank, i: Input): void {
         x: Math.max(-hw, Math.min(hw, t.x + Math.cos(i.aim) * d)), z: Math.max(-hd, Math.min(hd, t.z + Math.sin(i.aim) * d)),
         r: tier(RULES.destroyRadius, lv, 4), t: RULES.destroyDelay, max: RULES.destroyDelay,
       });
+      break;
+    }
+    case "otel": {
+      const n = tier(RULES.traces, lv, 4);
+      for (let j = 0; j < n; j++)
+        launch(s, w, bullet(s, t, t.x, t.z, t.turret + (j - (n - 1) / 2) * 0.24, RULES.traceSpeed, RULES.traceRange, { kind: "trace", damage: RULES.traceDamage * k, sup: true }), r + 0.4);
       break;
     }
     case "prometheus": {
