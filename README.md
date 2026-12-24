@@ -8,7 +8,7 @@ docker compose up -d --build
 
 Abra **http://localhost:7610**. Para jogar com o time, use o IP ou o domínio da máquina no lugar de `localhost`.
 
-Para jogar pela internet sem máquina própria, [publique na Cloudflare](docs/DEPLOY.md#cloudflare). Cabe no plano grátis.
+Para jogar pela internet sem máquina própria, [publique na Cloudflare](docs/DEPLOY.md#cloudflare). Cabe no plano grátis. A nossa versão está em **https://infra-arena.gabsdevops.workers.dev**.
 
 | Endereço | O que é |
 |---|---|
