@@ -1,4 +1,7 @@
 /** Teclado, mouse e controle reunidos em um único estado. */
+import { WEAPON_IDS } from "../shared/fps/content";
+
+const MELEE = WEAPON_IDS.indexOf("terraform");
 export type Pad = { mx: number; mz: number; ax: number; az: number; pressed: Set<number>; down: Set<number> };
 const DEAD = 0.2;
 const axis = (v = 0) => (Math.abs(v) < DEAD ? 0 : (v - Math.sign(v) * DEAD) / (1 - DEAD));
@@ -63,8 +66,9 @@ export class Controls {
       if (!e.repeat && this.fps) {
         if (e.code === "Space") this.jump = true;
         if (e.code.startsWith("Shift")) this.taps.dash = true;
-        if (/^Digit[1-3]$/.test(e.code)) this.onWeapon({ slot: +e.code[5] - 1 });
+        if (/^Digit[1-9]$/.test(e.code)) this.onWeapon({ slot: +e.code[5] - 1 });
         if (e.code === "KeyQ") this.onWeapon({ by: 1 });
+        if (e.code === "KeyF") this.onWeapon({ slot: MELEE });
       } else if (!e.repeat) { if (e.code === "Space") this.taps.dash = true; if (e.code === "KeyE") this.taps.ability = true; }
       this.keys.add(e.code);
     });
@@ -110,6 +114,7 @@ export class Controls {
       if (pressed.has(0)) this.jump = true;
       if (pressed.has(1) || pressed.has(4)) this.taps.dash = true;
       if (pressed.has(3) || pressed.has(5)) this.onWeapon({ by: 1 });
+      if (pressed.has(2)) this.onWeapon({ slot: MELEE });
       if (pressed.has(7)) this.taps.fire = true;
     }
     if (this.active) {

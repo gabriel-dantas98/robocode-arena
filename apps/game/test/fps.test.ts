@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { FpsBot, navOf } from "../src/shared/fps/bots";
-import { CLUSTER, WEAPONS } from "../src/shared/fps/content";
+import { CLUSTER, WEAPON_IDS, WEAPONS } from "../src/shared/fps/content";
 import { decodeFpsBody, decodeFpsInput, encodeFpsBody, encodeFpsInput, quantizeFps } from "../src/shared/fps/protocol";
 import { addPlayer, control, createFps, idleFps, pastOf, raysOf, stepFps, stuck, type FpsInput, type FpsPlayer } from "../src/shared/fps/sim";
 import { parseClient } from "../src/shared/protocol";
@@ -48,7 +48,7 @@ test("tiro acerta onde o alvo estava na tela, até o limite de 400 ms", () => {
   for (const [delay, hit] of [[0, true], [24, true], [45, false]] as const) {
     const s = createFps({ seed: 1 }), a = addPlayer(s, 1), b = addPlayer(s, 2);
     put(a, -8, 0, 16.5); put(b, 8, 0, 16.5);
-    a.rounds = 5; a.weapon = 2; a.warmT = 9;
+    a.ammo[2] = 5; a.weapon = 2; a.warmT = 9;
     for (let k = 0; k < 60; k++) { b.z = 16.5 - 0.05 * k; b.past.push({ k: s.tick - 60 + k, x: 8, y: 0, z: b.z }); }
     s.tick = 1000; b.past.forEach((h, i) => { h.k = 1000 - 59 + i; });
     const seen = pastOf(b, 1000 - delay), yaw = Math.atan2(seen.z - a.z, seen.x - a.x);
@@ -60,7 +60,7 @@ test("tiro acerta onde o alvo estava na tela, até o limite de 400 ms", () => {
 test("cabeça dói mais, parede protege e recém-nascido não se fere", () => {
   const s = createFps({ seed: 1 }), a = addPlayer(s, 1), b = addPlayer(s, 2);
   const fire = (pitch: number) => {
-    Object.assign(a, { rounds: 5, weapon: 2, warmT: 9, cd: 0, charge: 0, switchT: 0 });
+    Object.assign(a, { ammo: Array(9).fill(5), weapon: 2, warmT: 9, cd: 0, charge: 0, switchT: 0 });
     b.hp = 100; b.alive = true; s.events = [];
     for (let k = 0; k < 20 && !s.events.some((e) => e.k === "shot"); k++) stepFps(s, new Map([[1, { ...idleFps(0), weapon: 2, fire: true, pitch }]]));
     return s.events.find((e) => e.k === "hit");
@@ -78,7 +78,7 @@ test("cabeça dói mais, parede protege e recém-nascido não se fere", () => {
 test("mensagens: ida e volta sem perda e lixo recusado", () => {
   const i: FpsInput = quantizeFps({ seq: 9, mf: 0.5, ms: -1, yaw: 9, pitch: -1.2, fire: true, jump: false, dash: true, weapon: 2, view: 812.25 });
   expect(decodeFpsInput(encodeFpsInput(i))).toEqual(i);
-  for (const bad of [null, [], [1, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 0], [1, 101, 0, 0, 0, 0, 0], [1, 0, 0, 0, 0, 24, 0], [1, 0, 0, NaN, 0, 0, 0], [1, 0, 0, 0, 16000, 0, 0]]) expect(decodeFpsInput(bad)).toBeNull();
+  for (const bad of [null, [], [1, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 0], [1, 101, 0, 0, 0, 0, 0], [1, 0, 0, 0, 0, 72, 0], [1, 0, 0, NaN, 0, 0, 0], [1, 0, 0, 0, 16000, 0, 0]]) expect(decodeFpsInput(bad)).toBeNull();
   expect(parseClient(JSON.stringify({ t: "fi", i: [encodeFpsInput(i)] }))).toMatchObject({ t: "fi" });
   expect(parseClient(JSON.stringify({ t: "fi", i: [[1]] }))).toBeNull();
   const p = addPlayer(createFps({ seed: 2 }), 1);
@@ -86,11 +86,12 @@ test("mensagens: ida e volta sem perda e lixo recusado", () => {
   expect(raysOf({ id: 1, n: 3, w: 1, x: 0, y: 0, z: 0, yaw: 0, pitch: 0 })).toEqual(raysOf({ id: 1, n: 3, w: 1, x: 0, y: 0, z: 0, yaw: 0, pitch: 0 }));
 });
 
+const used = new Set<string>();
 for (const level of ["intern", "mid", "senior"] as const) {
-  test(`partida só de bots (${level}) termina, usa as três armas e os dois andares`, () => {
+  test(`partida só de bots (${level}) termina, usa as armas do mapa e os dois andares`, () => {
     const s = createFps({ seed: 7 }), bots = new Map<number, FpsBot>();
     for (let id = 1; id <= 8; id++) { addPlayer(s, id); bots.set(id, new FpsBot(level, id * 31)); }
-    const kills = [0, 0, 0], shots = [0, 0, 0];
+    const kills = WEAPON_IDS.map(() => 0), shots = WEAPON_IDS.map(() => 0);
     let high = 0, n = 0, still = 0;
     while (!s.over) {
       const before = s.players.map((p) => [p.x, p.z]);
@@ -99,8 +100,14 @@ for (const level of ["intern", "mid", "senior"] as const) {
       s.events = [];
       s.players.forEach((p, i) => { if (!p.alive) return; n++; if (p.y > 2.5) high++; if (Math.hypot(p.x - before[i][0], p.z - before[i][1]) < 0.01) still++; });
     }
-    expect(Math.min(...shots, kills[0], kills[1])).toBeGreaterThan(0);
+    const fired = WEAPON_IDS.filter((_, i) => shots[i] > 0);
+    fired.forEach((w) => used.add(w));
+    expect(fired.length).toBeGreaterThan(5);
+    expect(Math.min(kills[0], kills[1])).toBeGreaterThan(0);
     expect(still / n).toBeLessThan(0.15);
     expect(high / n).toBeGreaterThan(0.1);
   });
 }
+test("nas três partidas, os bots usam todas as armas do mapa", () => {
+  expect(WEAPON_IDS.filter((w) => w !== "terraform" && !used.has(w))).toEqual([]);
+});

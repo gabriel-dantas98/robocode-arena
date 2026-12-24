@@ -159,7 +159,7 @@ export const MODES: Record<ModeId, { id: ModeId; name: string; text: string; goa
   ffa: { id: "ffa", name: "Todos contra todos", text: "Primeiro a 20 eliminações.", goal: 20, duration: 300 },
   teams: { id: "teams", name: "Times", text: "Primeiro time a 60 eliminações.", goal: 60, duration: 300 },
   fps: { id: "fps", name: "FPS", text: "Primeira pessoa, todos contra todos. Primeiro a 20 eliminações.", goal: 20, duration: 300 },
-  gungame: { id: "gungame", name: "Gun Game", text: "FPS em que a arma muda a cada 3 eliminações. Vence quem passar pelas cinco.", goal: 15, duration: 420 },
+  gungame: { id: "gungame", name: "Gun Game", text: "FPS em que a arma muda a cada 2 eliminações. Vence quem passar pelas nove.", goal: 18, duration: 420 },
 };
 export const isMode = (v: unknown): v is ModeId => typeof v === "string" && Object.hasOwn(MODES, v);
 /** Modos em primeira pessoa. */

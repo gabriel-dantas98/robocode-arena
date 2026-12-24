@@ -57,7 +57,8 @@ Primeira pessoa, todos contra todos, em um cluster Kubernetes de dois andares. V
 | Mover e mirar | WASD e mouse | Analógicos |
 | Atirar / Aproximar | Botão esquerdo / direito | RT / LT |
 | Pular / Dash | Espaço / Shift | A / B |
-| Trocar arma | 1, 2, 3, Q ou roda | Y |
+| Trocar arma | 1 a 9, Q ou roda | Y |
+| Marreta | F | X |
 
 | Arma | Tipo | Onde |
 |---|---|---|
@@ -71,9 +72,25 @@ Bases verdes lançam para o andar de cima. O botão direito aproxima a mira; na 
 
 Quem cai recebe um erro ligado à tecnologia que derrubou, como OOMKilled ou `panicked at unwrap()`. Cabeça é Kernel panic, e três quedas seguidas sem derrubar ninguém viram CrashLoopBackOff. Vale nos tanques também; a lista fica em `src/shared/errors.ts`.
 
+### Armas
+
+| Arma | Estilo | Destaque |
+|---|---|---|
+| Go | Metralhadora | Munição infinita; todos nascem com ela |
+| Rust | Escopeta | Nove chumbos, para perto |
+| Lambda | Sniper | Carrega antes de atirar; o tiro seguinte sai mais rápido |
+| Docker | Lança-contêiner | Explode no impacto |
+| OpenTelemetry | Rifle de sinais | Três tiros por disparo |
+| Python | Revólver | Poucos tiros, cada um dói muito |
+| Kubernetes | Minigun | Gira antes de atirar e deixa você mais lento |
+| Prometheus | Lança-chamas | Muito dano até uns 5 m, nada além de 11 m |
+| Terraform | Marreta | Sempre com você; o golpe avança e pega todos à frente |
+
+Go e Terraform vêm com o robô; as outras ficam no mapa. Os números estão em `WEAPONS`, em `src/shared/fps/content.ts`.
+
 ### Gun Game
 
-No mesmo mapa, todos começam com a mesma arma e ganham a próxima a cada 3 eliminações: Go, Rust, Docker (contêiner que explode), OpenTelemetry (três tiros por disparo) e Lambda. Vence quem completar as cinco, com 15 eliminações. A munição não acaba e a versão do robô não dá vantagem. A ordem e a quantidade ficam em `LADDER` e `RUNG`, em `src/shared/fps/content.ts`; se mudar, ajuste a meta de `gungame` em `src/shared/content.ts`.
+No mesmo mapa, todos começam com a mesma arma e ganham a próxima a cada 2 eliminações: Go, Rust, Kubernetes, Docker, Prometheus, OpenTelemetry, Python, Lambda e, por fim, a marreta do Terraform. Vence quem completar as nove, com 18 eliminações. A munição não acaba e a versão do robô não dá vantagem. A ordem e a quantidade ficam em `LADDER` e `RUNG`, em `src/shared/fps/content.ts`; se mudar, ajuste a meta de `gungame` em `src/shared/content.ts`.
 
 ## Desenvolvimento do jogo
 

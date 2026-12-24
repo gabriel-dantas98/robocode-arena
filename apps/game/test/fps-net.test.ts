@@ -15,7 +15,7 @@ function link(rtt: number, seconds: number, think: (o: { t: number; p: FpsPredic
   const wobble = () => { noise = (noise * 16807) % 2147483647; return (noise / 2147483647) * jitter; };
   const guessed = new Set<number>(), real = new Set<number>();
   const s = createFps({ seed: 3, duration: 1e6, goal: 1e6 }), me = addPlayer(s, 1), other = addPlayer(s, 2);
-  Object.assign(me, { x: -8, y: 0, z: 16.5, weapon: 2, rounds: 1e6, protT: 0 });
+  Object.assign(me, { x: -8, y: 0, z: 16.5, weapon: 2, ammo: Array(9).fill(1e6), protT: 0 });
   const p = new FpsPredictor(), i = new FpsInterp(), feed: Feed<FpsInput> = { queue: [], last: idleFps(), ack: 0 };
   const up: { at: number; m: FpsInput[] }[] = [], down: { at: number; m: FpsSnap }[] = [];
   const half = rtt / 2;
@@ -27,7 +27,7 @@ function link(rtt: number, seconds: number, think: (o: { t: number; p: FpsPredic
     if (at) Object.assign(other, at, { hp: 100, alive: true, protT: 0, vx: 0, vy: 0, vz: 0, ground: true });
     stepFps(s, new Map([[1, drain(feed)]]));
     for (const e of s.events) { if (e.k === "shot") shots++; if (e.k === "hit") { hits++; real.add(me.shotN); } }
-    me.rounds = 6;
+    me.ammo[2] = 6;
     s.events = [];
     if (k % 2 === 0) down.push({ at: (downAt = Math.max(downAt, held(t) + half + wobble())), m: JSON.parse(JSON.stringify({ ...encodeFpsShared(s), a: feed.ack, me: encodeFpsBody(me), w: 0 })) });
     while (down.length && down[0].at <= t) { const m = down.shift()!.m; i.add(m, t); p.reconcile(m); if (t > 1) worst = Math.max(worst, p.correction); }
@@ -102,7 +102,7 @@ test("o servidor não repete comandos, recupera o atraso e não deixa ninguém a
 
 test("clique durante a recarga sai assim que a arma permite, uma vez só", () => {
   const s = createFps({ seed: 3, duration: 1e6, goal: 1e6 }), me = addPlayer(s, 1), g = new Trigger();
-  Object.assign(me, { weapon: 1, shells: 10 });
+  Object.assign(me, { weapon: 1, ammo: Array(9).fill(10) });
   let shots = 0;
   // Cliques de 80 ms; o segundo chega 150 ms antes do fim da recarga.
   for (let k = 0; k < 150; k++) {

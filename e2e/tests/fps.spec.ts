@@ -27,7 +27,7 @@ test("FPS: o tiro aparece na hora, mesmo com 150 ms de rede; Esc pausa e sai", a
   await expect(page.locator(".title")).toBeVisible();
   await page.keyboard.press("Enter");
   await page.getByRole("button", { name: /^FPS/ }).click();
-  await expect(page.locator("#hud[data-mode=fps] .arms")).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator("#hud[data-mode=fps] .dash")).toBeVisible({ timeout: 20_000 });
   await page.mouse.move(200, 110);
   await page.mouse.down();
   const seen = () => page.evaluate(() => (window as unknown as { seen: { shot: number[]; tracer: number[] } }).seen);
@@ -79,7 +79,7 @@ test("Gun Game: começa com a primeira arma da sequência e não deixa trocar", 
   await page.keyboard.press("Enter");
   await page.getByRole("button", { name: /^Gun Game/ }).click();
   await expect(page.locator(".ladder")).toBeVisible({ timeout: 20_000 });
-  await expect(page.locator(".rung")).toHaveText(["Go", "Rust", "Docker", "OpenTelemetry", "Lambda"]);
+  await expect(page.locator(".rung")).toHaveText(["Go", "Rust", "Kubernetes", "Docker", "Prometheus", "OpenTelemetry", "Python", "Lambda", "Terraform"]);
   await page.keyboard.press("Digit3");
   await page.waitForTimeout(500);
   await expect(page.locator(".rung.on")).toHaveText("Go");

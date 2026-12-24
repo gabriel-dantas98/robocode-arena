@@ -112,6 +112,18 @@ export class Sound {
       }
     });
   }
+  /** Armas do FPS; as que soam como o tanque da mesma tecnologia usam o som dele. */
+  gun(id: ClassId, x: number, z: number) {
+    if (!["python", "kubernetes", "prometheus", "terraform"].includes(id)) return this.shot(id, x, z);
+    this.play(this.near(x, z), (o) => {
+      switch (id) {
+        case "python": this.tone({ f: 260, to: 44, t: 0.24, v: 0.65 }, o); this.hiss({ t: 0.16, v: 0.5, f: 4600, to: 500 }, o); this.tone({ f: 1500, to: 420, t: 0.05, type: "square", v: 0.1 }, o); break;
+        case "kubernetes": this.tone({ f: 420 + Math.random() * 60, to: 120, t: 0.05, type: "square", v: 0.12, cut: 2200 }, o); this.hiss({ t: 0.04, v: 0.17, f: 3600 }, o); break;
+        case "prometheus": this.hiss({ t: 0.16, v: 0.2, f: 900 + Math.random() * 500, to: 350, type: "bandpass", q: 0.7 }, o); this.tone({ f: 70 + Math.random() * 20, t: 0.1, type: "triangle", v: 0.12 }, o); break;
+        case "terraform": this.hiss({ t: 0.2, v: 0.45, f: 500, to: 2600, type: "bandpass", q: 1.6 }, o); this.tone({ f: 190, to: 60, t: 0.16, type: "triangle", v: 0.3 }, o);
+      }
+    });
+  }
   bounce(x: number, z: number) { this.play(this.near(x, z), (o) => this.tone({ f: 1500 + Math.random() * 900, to: 900, t: 0.09, type: "triangle", v: 0.12 }, o)); }
   puff(x: number, z: number) { this.play(this.near(x, z), (o) => this.hiss({ t: 0.1, v: 0.22, f: 1400, to: 300 }, o)); }
   hit(x: number, z: number) { this.play(this.near(x, z), (o) => { this.hiss({ t: 0.12, v: 0.4, f: 2600, to: 400 }, o); this.tone({ f: 220, to: 80, t: 0.12, type: "square", v: 0.18, cut: 1200 }, o); }); }

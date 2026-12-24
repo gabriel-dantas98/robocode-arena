@@ -1,4 +1,5 @@
 /** Telas de menu. Cada função devolve um elemento; quem monta é o App. */
+import { LADDER, RUNG } from "../../shared/fps/content";
 import { BOT_LEVELS, CLASSES, CLASS_IDS, COLORS, MAPS, MAP_IDS, MAX_TANKS, MODES, TEAMS, isFps, perkOf, versionName, type BotLevel, type MapChoice, type ModeId } from "../../shared/content";
 import type { EndMsg, Profile, PublicMember, RoomConfig, RoomMsg } from "../../shared/protocol";
 import type { Options } from "../store";
@@ -31,7 +32,7 @@ export function menu(a: { quick: Fn; fps: Fn; guns: Fn; create: Fn; join: Fn; tr
     el("nav", { "aria-label": "Menu" },
       el("div", { cls: "modes" },
         mode("FPS", "Primeira pessoa num cluster Kubernetes", "até 10 pessoas", "robots", a.fps, { autofocus: true }),
-        mode("Gun Game", "A arma muda a cada 3 eliminações", null, "guns", a.guns),
+        mode("Gun Game", `A arma muda a cada ${RUNG} eliminações`, null, "guns", a.guns),
         mode("Tanques", "Nove tecnologias, quatro mapas", null, "tanks", a.quick)),
       el("div", { cls: "items" },
         item("Criar sala", "Convide o time por link", a.create),
@@ -97,14 +98,14 @@ export function train(level: BotLevel, mode: ModeId, o: { mode: (m: ModeId) => v
     field("Modo", choice("Modo", mode, [{ v: "ffa" as ModeId, label: "Tanques" }, { v: "fps" as ModeId, label: "FPS" }, { v: "gungame" as ModeId, label: "Gun Game" }], o.mode)),
     field("Nível dos bots", choice("Nível", level, (Object.keys(BOT_LEVELS) as BotLevel[]).map((v) => ({ v, label: BOT_LEVELS[v].name })), o.set), text),
     controlsHelp(fps, guns),
-    el("ul", { cls: "tips" }, (guns ? ["Três eliminações liberam a próxima arma: Go, Rust, Docker, OpenTelemetry e Lambda.", "A munição não acaba.", "O contêiner do Docker explode: atire no chão, perto do alvo.", "Todos recebem um aviso quando alguém chega à última arma."] : fps ? ["Rust e Lambda ficam no mapa; a Lambda está no topo, no centro.", "A Lambda carrega antes de atirar. Depois do primeiro tiro, fica quente e sai mais rápido.", "As bases verdes lançam você para o andar de cima.", "Tiro na cabeça dói mais."] : ["Causar dano carrega o Super.", "Eliminações evoluem seu tanque até a v4 LTS.", "Nuvens escondem você, até atirar ou alguém chegar perto.", "Fique 4 s fora de combate para recuperar vida."]).map((t) => el("li", {}, t))),
+    el("ul", { cls: "tips" }, (guns ? [`São ${LADDER.length} armas, com ${RUNG} eliminações em cada. A última é a marreta do Terraform.`, "A munição não acaba.", "O contêiner do Docker explode: atire no chão, perto do alvo.", "Todos recebem um aviso quando alguém chega à última arma."] : fps ? ["Há sete armas para achar no mapa. A Lambda está no topo, no centro.", "A marreta do Terraform está sempre com você: aperte F.", "A Lambda carrega antes de atirar. Depois do primeiro tiro, fica quente e sai mais rápido.", "As bases verdes lançam você para o andar de cima.", "Tiro na cabeça dói mais."] : ["Causar dano carrega o Super.", "Eliminações evoluem seu tanque até a v4 LTS.", "Nuvens escondem você, até atirar ou alguém chegar perto.", "Fique 4 s fora de combate para recuperar vida."]).map((t) => el("li", {}, t))),
     el("div", { cls: "row" }, btn("Começar", o.go, { cls: "btn main", autofocus: true }), back(o.back)));
 }
 const controlsHelp = (fps: boolean, guns = false) => {
   const r = (a: string, k: string, p: string) => el("tr", {}, el("th", { scope: "row" }, a), el("td", {}, k), el("td", {}, p));
   return el("table", { cls: "keys" }, el("thead", {}, el("tr", {}, el("td"), el("th", { scope: "col" }, "Teclado e mouse"), el("th", { scope: "col" }, "Controle"))),
     fps ? el("tbody", {}, r("Mover", "WASD", "Analógico esquerdo"), r("Mirar", "Mouse", "Analógico direito"), r("Atirar", "Botão esquerdo", "RT"), r("Aproximar", "Botão direito", "LT"),
-      r("Pular", "Espaço", "A"), r("Dash", "Shift", "B"), !guns && r("Trocar arma", "1, 2, 3 ou roda", "Y"), r("Placar", "Tab", "Select"))
+      r("Pular", "Espaço", "A"), r("Dash", "Shift", "B"), !guns && r("Trocar arma", "1 a 9 ou roda", "Y"), !guns && r("Marreta", "F", "X"), r("Placar", "Tab", "Select"))
       : el("tbody", {}, r("Mover", "WASD", "Analógico esquerdo"), r("Mirar", "Mouse", "Analógico direito"), r("Atirar", "Botão esquerdo", "RT"),
       r("Dash", "Espaço", "A"), r("Super", "Botão direito ou E", "LB"), r("Placar", "Tab", "Select")));
 };

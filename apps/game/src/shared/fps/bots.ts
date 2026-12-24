@@ -1,10 +1,11 @@
 /** Bots do modo em primeira pessoa: navegam pelos dois andares e devolvem a mesma entrada de uma pessoa. */
 import { angleDiff } from "../sim";
 import { DT, type BotLevel } from "../content";
-import { FPS, FPS_BOTS, WEAPON_IDS, WEAPONS, type FpsMap, type FpsPickup } from "./content";
+import { FPS, FPS_BOTS, WEAPON_IDS, WEAPONS, type FpsMap, type FpsPickup, type WeaponId } from "./content";
 import { ammoOf, fpsMaxHp, idleFps, sees, stuck, type FpsInput, type FpsPlayer, type FpsState } from "./sim";
 
 type Pt = { x: number; y: number; z: number };
+const dy = (a: Pt, b: Pt) => a.y - b.y;
 type Edge = { to: number; cost: number; jump: boolean };
 
 /** Grade de 1 m com um ponto por piso em que se cabe em pé. */
@@ -86,6 +87,17 @@ export class FpsNav {
 const navs = new Map<FpsMap, FpsNav>();
 export const navOf = (m: FpsMap) => { let n = navs.get(m); if (!n) navs.set(m, (n = new FpsNav(m))); return n; };
 
+/** Distância que cada arma prefere manter. */
+const KEEP: Partial<Record<WeaponId, number>> = { rust: 4, prometheus: 1, docker: 8 };
+/** O que usar de perto, a meia distância e de longe, em ordem de preferência. */
+const PICK: WeaponId[][] = [["rust", "prometheus", "kubernetes", "python", "otel", "go"], ["kubernetes", "python", "docker", "otel", "go"], ["lambda", "otel", "python", "kubernetes", "go"]];
+const choose = (me: FpsPlayer, d: number) => {
+  // Entre 7 e 9 m e entre 11 e 14 m, continua com a que está na mão.
+  const at = d < 7 ? 0 : d > 14 ? 2 : d >= 9 && d <= 11 ? 1 : -1, now = WEAPON_IDS[me.weapon];
+  if (at < 0 && now !== "go" && ammoOf(me, me.weapon) > 0 && d < WEAPONS[now].range) return me.weapon;
+  return WEAPON_IDS.indexOf(PICK[at < 0 ? 1 : at].find((w) => ammoOf(me, WEAPON_IDS.indexOf(w)) > 0)!);
+};
+
 export class FpsBot {
   private rng: number;
   private foe = -1;
@@ -144,18 +156,20 @@ export class FpsBot {
       wantPitch = Math.atan2(foe.y + 1.05 - (me.y + FPS.eye), d) + this.err.p;
       if (s.tick > this.sideAt) { this.side = this.rand() < 0.5 ? -1 : 1; this.sideAt = s.tick + 25 + this.rand() * 50; }
       // Contorna o alvo sem abandonar o caminho.
-      const ax = dx / (d || 1), az = dz / (d || 1), keep = WEAPON_IDS[me.weapon] === "rust" ? 4 : WEAPON_IDS[me.weapon] === "docker" ? 8 : 11, push = d > keep + 3 ? 0.5 : d < keep - 3 ? -0.8 : 0;
+      const ax = dx / (d || 1), az = dz / (d || 1), gun = WEAPON_IDS[me.weapon], keep = KEEP[gun] ?? 11, push = d > keep + 3 ? 0.5 : d < keep - 3 ? -0.8 : 0;
       // Indo buscar um item, segue o caminho e só ginga.
       const errand = !!this.goal && "kind" in this.goal && !!next, go = errand ? 1 : 0.7, dodge = L.strafe * (errand ? 0.35 : 1);
       dirX = dirX * go + (-az * this.side + ax * (errand ? 0 : push)) * dodge;
       dirZ = dirZ * go + (ax * this.side + az * (errand ? 0 : push)) * dodge;
+      const melee = !!WEAPONS[gun].arc;
+      if (melee && Math.abs(dy(foe, me)) < 1.5) { dirX = ax - az * this.side * 0.35; dirZ = az + ax * this.side * 0.35; if (d > 4 && d < 8 && this.rand() < 0.04 * L.strafe) i.dash = true; }
       const off = Math.abs(angleDiff(wantYaw, this.yaw)) + Math.abs(wantPitch - this.pitch);
       // Rajadas de 0,6 s com 0,4 s de pausa.
-      const burst = WEAPON_IDS[me.weapon] !== "go" || (s.tick + me.id * 13) % 60 < 36;
-      i.fire = burst && this.seenFor > L.react && off < (me.charge > 0 ? 0.3 : 0.1) && d < WEAPONS[WEAPON_IDS[me.weapon]].range;
+      const burst = gun !== "go" || (s.tick + me.id * 13) % 60 < 36;
+      i.fire = burst && this.seenFor > L.react && off < (melee ? 0.6 : me.charge > 0 || me.warmT > 0 ? 0.3 : 0.1) && d < WEAPONS[gun].range;
       if (this.level === "senior" && me.calmT < 0.3 && this.rand() < 0.03) i.dash = true;
-      i.weapon = d < 9 && ammoOf(me, 1) > 0 ? 1 : d > (me.weapon === 2 ? 9 : 13) && ammoOf(me, 2) > 0 ? 2 : 0;
-    } else i.weapon = me.weapon === 2 && ammoOf(me, 2) > 0 && this.lostFor < 4 ? 2 : me.shells > 0 ? 1 : 0;
+      i.weapon = choose(me, d);
+    } else i.weapon = this.lostFor < 4 && ammoOf(me, me.weapon) > 0 ? me.weapon : choose(me, 10);
     const k = 1 - Math.exp(-L.turn * DT);
     this.yaw += angleDiff(wantYaw, this.yaw) * k;
     this.pitch += (wantPitch - this.pitch) * k;
@@ -179,9 +193,9 @@ export class FpsBot {
       this.goalAt = s.tick + 60 * 8;
       const open = s.map.pickups.filter((_, i) => s.pickups[i] <= 0), near = (l: typeof open) => l.sort((a, b) => Math.hypot(a.x - me.x, a.z - me.z) - Math.hypot(b.x - me.x, b.z - me.z))[0];
       const health = me.hp < fpsMaxHp(me.level) * 0.5 ? near(open.filter((p) => p.kind === "health")) : undefined;
-      const gun = this.rand() < 0.75 ? (this.rand() < 0.5 ? near : (l: typeof open) => l[Math.floor(this.rand() * l.length)])(open.filter((p) => (p.kind === "rust" && !me.shells) || (p.kind === "lambda" && !me.rounds && this.rand() < 0.7))) : undefined;
+      const gun = this.rand() < 0.75 ? (this.rand() < 0.5 ? near : (l: typeof open) => l[Math.floor(this.rand() * l.length)])(open.filter((p) => p.kind !== "health" && !ammoOf(me, WEAPON_IDS.indexOf(p.kind)) && (p.kind !== "lambda" || this.rand() < 0.7))) : undefined;
       const hunt = this.last && this.lostFor < 6 ? this.last : null;
-      this.goal = health ?? (this.rand() < 0.5 ? gun : undefined) ?? (fighting ? null : hunt) ?? gun ?? nav.nodes[Math.floor(this.rand() * nav.nodes.length)];
+      this.goal = health ?? (WEAPONS[WEAPON_IDS[me.weapon]].arc ? hunt : null) ?? (this.rand() < 0.5 ? gun : undefined) ?? (fighting ? null : hunt) ?? gun ?? nav.nodes[Math.floor(this.rand() * nav.nodes.length)];
       this.planAt = 0;
     }
     if (s.tick >= this.planAt && me.ground) {

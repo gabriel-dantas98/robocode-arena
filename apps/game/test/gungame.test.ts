@@ -9,21 +9,22 @@ const at = (p: FpsPlayer, x: number, y: number, z: number) => Object.assign(p, {
 /** Atira até derrubar o alvo, parado na frente. */
 function frag(s: FpsState, a: FpsPlayer, b: FpsPlayer) {
   const n = a.kills;
-  at(a, -3, 0, 16.5); at(b, 3, 0, 16.5);
+  // Perto o bastante para a marreta.
+  at(a, -1.2, 0, 16.5); at(b, 1.2, 0, 16.5);
   Object.assign(b, { alive: true, hp: 1, respawnT: 0 });
   for (let k = 0; k < 200 && a.kills === n; k++) stepFps(s, new Map([[a.id, { ...idleFps(0), fire: true, pitch: -0.1 }]]));
   expect(a.kills).toBe(n + 1);
 }
 
-test("a cada três eliminações vem a próxima arma, e a última termina a partida", () => {
+test("a cada duas eliminações vem a próxima arma, e a última termina a partida", () => {
   expect(MODES.gungame.goal).toBe(LADDER.length * RUNG);
   const s = createFps({ seed: 3, mode: "gungame" }), a = addPlayer(s, 1), b = addPlayer(s, 2), used: string[] = [];
   for (let k = 0; k < MODES.gungame.goal; k++) { frag(s, a, b); used.push(WEAPON_IDS[a.weapon]); }
-  expect(used).toEqual(LADDER.flatMap((w) => [w, w, w]));
+  expect(used).toEqual(LADDER.flatMap((w) => Array(RUNG).fill(w)));
   expect(s.over && s.winner).toBe(1);
   expect(s.events.filter((e) => e.k === "gun").map((e) => e.k === "gun" && WEAPON_IDS[e.w])).toEqual(LADDER.slice(1));
   // A versão não dá vantagem.
-  expect([a.level, a.shells, a.rounds]).toEqual([1, 0, 0]);
+  expect([a.level, ...a.ammo]).toEqual([1, ...WEAPON_IDS.map(() => 0)]);
 });
 
 test("morrer não perde a arma; no mapa só há vida", () => {
@@ -31,16 +32,16 @@ test("morrer não perde a arma; no mapa só há vida", () => {
   for (let k = 0; k < RUNG * 2; k++) frag(s, a, b);
   Object.assign(a, { alive: false, hp: 0, respawnT: 0.02 });
   for (let k = 0; k < 5; k++) stepFps(s, new Map());
-  expect([a.alive, WEAPON_IDS[a.weapon]]).toEqual([true, "docker"]);
+  expect([a.alive, WEAPON_IDS[a.weapon]]).toEqual([true, LADDER[2]]);
   const gun = CLUSTER.pickups.find((p) => p.kind === "rust")!;
   at(a, gun.x, gun.y, gun.z);
   stepFps(s, new Map());
-  expect(a.shells).toBe(0);
+  expect(a.ammo[1]).toBe(0);
   const net = encodeFpsShared(s);
   expect([...net.P].map((c) => c === "2")).toEqual(CLUSTER.pickups.map((p) => p.kind !== "health"));
   expect(decodeFpsBody(encodeFpsBody(a)).lock).toBe(a.lock);
-  a.weapon = 4; a.level = 4;
-  expect(decodePlayer(encodeFpsShared(s).T[0])).toMatchObject({ weapon: 4, level: 4 });
+  a.weapon = 8; a.level = 4;
+  expect(decodePlayer(encodeFpsShared(s).T[0])).toMatchObject({ weapon: 8, level: 4 });
 });
 
 test("explosão do Docker: direto dói mais, perto machuca, longe e atrás de parede não", () => {
@@ -62,7 +63,7 @@ test("explosão do Docker: direto dói mais, perto machuca, longe e atrás de pa
 });
 
 test("partida só de bots passa por todas as armas e termina", () => {
-  const s = createFps({ seed: 11, mode: "gungame" }), bots = new Map<number, FpsBot>(), kills = [0, 0, 0, 0, 0];
+  const s = createFps({ seed: 11, mode: "gungame" }), bots = new Map<number, FpsBot>(), kills = WEAPON_IDS.map(() => 0);
   for (let id = 1; id <= 8; id++) { addPlayer(s, id); bots.set(id, new FpsBot("senior", id * 31)); }
   while (!s.over) {
     stepFps(s, new Map(s.players.map((p) => [p.id, bots.get(p.id)!.think(s, p)])));

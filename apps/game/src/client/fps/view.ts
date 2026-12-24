@@ -14,7 +14,11 @@ type Entry = { robot: Robot; color: string; level: number; phase: number; kick: 
 /** Tudo fica perto da câmera e pequeno, para a arma não atravessar paredes. */
 const HAND = 0.3;
 /** A arma do Go é larga na traseira; menor, não tampa a visão. */
-const GRIP: Record<WeaponId, number> = { go: 0.8, rust: 0.92, lambda: 0.95, docker: 0.62, otel: 0.9 };
+const GRIP: Record<WeaponId, number> = { go: 0.8, rust: 0.92, lambda: 0.95, docker: 0.62, otel: 0.9, python: 0.95, kubernetes: 0.74, prometheus: 0.78, terraform: 0.8 };
+/** Distância da boca de cada arma. */
+const MUZZLE: Record<WeaponId, number> = { go: 0.84, rust: 0.84, lambda: 1.3, docker: 0.78, otel: 1.04, python: 0.95, kubernetes: 1.12, prometheus: 0.95, terraform: 0 };
+/** Largura e duração do traçado; quem não está aqui não deixa rastro. */
+const TRAIL: Partial<Record<WeaponId, [number, number]>> = { go: [0.028, 0.08], rust: [0.028, 0.08], lambda: [0.09, 0.4], docker: [0.16, 0.13], otel: [0.04, 0.16], python: [0.05, 0.12], kubernetes: [0.03, 0.06] };
 
 export class FpsView {
   readonly scene = new Scene();
@@ -106,7 +110,7 @@ export class FpsView {
       e.robot.pose({ pitch: p.pitch, phase: e.phase, stride: Math.min(1, v / FPS.speed), air: p.flags & FF.ground ? 0 : 1, weapon: WEAPON_IDS[p.weapon], kick: e.kick, dt });
       e.robot.flash(e.flash * this.flashScale);
       e.robot.ghost(!!(p.flags & FF.prot));
-      if (p.flags & FF.charge && Math.random() < dt * 30) this.fx.burst({ x: p.x + Math.cos(p.yaw) * 1.4, y: p.y + 1.15, z: p.z + Math.sin(p.yaw) * 1.4, n: 1, color: WEAPONS.lambda.accent, glow: 2, speed: 0.6, up: 1, size: 0.09, life: 0.25, gravity: 0 });
+      if (p.flags & FF.charge && Math.random() < dt * 30) this.fx.burst({ x: p.x + Math.cos(p.yaw) * 1.4, y: p.y + 1.15, z: p.z + Math.sin(p.yaw) * 1.4, n: 1, color: WEAPONS[WEAPON_IDS[p.weapon]].accent, glow: 2, speed: 0.6, up: 1, size: 0.09, life: 0.25, gravity: 0 });
     }
     for (const [id, e] of this.robots) if (!seen.has(id)) { this.scene.remove(e.robot.root); e.robot.dispose(); this.robots.delete(id); }
   }
@@ -144,14 +148,21 @@ export class FpsView {
         (-0.35 + z * 0.1 - away + this.sway.y - this.drop * 0.5 - Math.abs(Math.sin(this.bob)) * 0.014 * step - this.land + (Math.random() - 0.5) * shiver) * HAND,
         (-0.74 + this.kick * 0.13) * HAND);
       this.hand.rotation.set(this.kick * 0.12 - this.drop * 0.7, this.sway.x * 1.2, 0);
+      if (WEAPONS[id].arc) {
+        // A marreta desce da direita para o centro e volta.
+        const k = Math.min(1, this.kick);
+        this.hand.rotation.set(-k * 1.15 - this.drop * 0.7, this.sway.x * 1.2, k * 0.55);
+        this.hand.position.y += k * 0.12 * HAND; this.hand.position.z -= k * 0.25 * HAND;
+      }
       const g = this.guns[id];
-      g.move(this.kick, dt);
+      // Os canos da minigun já giram enquanto ela carrega.
+      g.move(Math.max(this.kick, id === "kubernetes" ? charge * 0.25 : 0), dt);
       this.hand.scale.setScalar(HAND * GRIP[id]);
       this.arm.support.position.set(...SUPPORT[id]);
       g.glow.color.set(WEAPONS[id].accent).multiplyScalar(1.6 + charge * 4 + (id === "lambda" && body.warmT > 0 ? 1.2 : 0));
       this.flash = Math.max(0, this.flash - dt / 0.05);
-      this.muzzle.visible = this.flash > 0;
-      this.muzzle.position.set(0, 0.06, { go: -0.84, rust: -0.84, lambda: -1.3, docker: -0.78, otel: -1.04 }[id]);
+      this.muzzle.visible = this.flash > 0 && !WEAPONS[id].arc;
+      this.muzzle.position.set(0, 0.06, -MUZZLE[id]);
       this.muzzle.rotation.z = Math.random() * 3;
       this.muzzle.scale.setScalar((0.6 + Math.random() * 0.8) * (id === "rust" || id === "docker" ? 1.2 : 0.8));
       this.muzzle.material.opacity = this.flash * this.flashScale;
@@ -179,17 +190,35 @@ export class FpsView {
   shot(e: Extract<FpsEvent, { k: "shot" }>, me: number, foes: NetPlayer[]): { x: number; z: number } | null {
     let boom: { x: number; z: number } | null = null;
     const id = WEAPON_IDS[e.w], w = WEAPONS[id], own = e.id === me;
-    if (own) { this.kick = Math.min(1.6, this.kick + w.kick); this.climb += w.kick * 0.012; this.flash = 1; this.trauma = Math.min(1, this.trauma + w.kick * 0.18); }
+    if (own) { this.kick = Math.min(1.6, this.kick + w.kick); this.climb += (w.arc ? -1.5 : 1) * w.kick * 0.012; this.flash = 1; this.trauma = Math.min(1, this.trauma + w.kick * 0.18); }
     else { const r = this.robots.get(e.id); if (r) r.kick = w.kick; }
     const c = Math.cos(e.yaw), s = Math.sin(e.yaw), side = own ? 0.17 : 0.2, ahead = own ? 0.6 : 1;
     const from = { x: e.x + c * ahead - s * side, y: e.y + (own ? 1.42 : 1.18) + Math.sin(e.pitch) * ahead, z: e.z + s * ahead + c * side };
+    if (w.arc) {
+      // Rastro do golpe: um arco de cima à direita até embaixo à esquerda.
+      const point = (k: number) => { const a = e.yaw + (0.75 - k * 1.3), r = 1.7; return { x: e.x + Math.cos(a) * r, y: e.y + (own ? 1.75 : 1.6) - k * 0.95 + Math.sin(e.pitch) * r, z: e.z + Math.sin(a) * r }; };
+      for (let k = 0; k < 7; k++) this.trace(point(k / 7), point((k + 1) / 7), "#4d1fa6", 0.05 + k * 0.022, 0.14 + k * 0.02);
+      const r = raysOf(e)[0], d = castWorld(CLUSTER, r, w.range);
+      if (d < w.range - 0.1) this.fx.burst({ x: r.x + r.dx * (d - 0.1), y: r.y + r.dy * (d - 0.1), z: r.z + r.dz * (d - 0.1), n: 14, color: w.accent, glow: 1.6, speed: 4, up: 3, size: 0.12, life: 0.4 });
+      return null;
+    }
     this.fx.flash(from.x, from.z, w.accent, (own ? 5 : 9) * w.kick * this.flashScale, 0.07, from.y);
     for (const [n, r] of raysOf(e).entries()) {
       const color = w.trails?.[n] ?? w.accent;
       let dist = castWorld(CLUSTER, r, w.range), flesh = false;
       for (const f of foes) if (f.id !== e.id && f.flags & FF.alive) { const k = castBody(r, f); if (k < dist) { dist = k; flesh = true; } }
       const x = r.x + r.dx * dist, y = r.y + r.dy * dist, z = r.z + r.dz * dist;
-      this.trace(from, { x, y, z }, color, { go: 0.028, rust: 0.028, lambda: 0.09, docker: 0.16, otel: 0.04 }[id], { go: 0.08, rust: 0.08, lambda: 0.4, docker: 0.13, otel: 0.16 }[id]);
+      const trail = TRAIL[id];
+      if (trail) this.trace(from, { x, y, z }, color, ...trail);
+      else {
+        // Chamas: labaredas que crescem com a distância.
+        this.trace(from, { x, y, z }, "#c23a08", 0.12, 0.1);
+        for (let k = 0; k < 5; k++) {
+          const f = (k + Math.random()) / 5;
+          this.fx.burst({ x: from.x + (x - from.x) * f, y: from.y + (y - from.y) * f, z: from.z + (z - from.z) * f, n: 1, color: ["#fff0a8", "#ffb02e", "#ff5a1f"][Math.min(2, Math.floor(f * 2 + Math.random()))], glow: 1.8, dir: e.yaw, spread: 0.5, speed: 3.5, up: 1.4 + Math.sin(e.pitch) * 3, size: 0.12 + f * 0.34, life: 0.32, gravity: -5 });
+        }
+        continue;
+      }
       if (w.blast && dist < w.range - 0.1) {
         // O contêiner se abre no impacto.
         const at = { x: x - r.dx * 0.15, y: y - r.dy * 0.15, z: z - r.dz * 0.15 };

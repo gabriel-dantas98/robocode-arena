@@ -136,7 +136,7 @@ export class FpsWorld {
         const m = new MeshBasicMaterial({ color });
         const box = new MeshStandardMaterial({ color: "#eef4f8", roughness: 0.5 });
         root.add(new Mesh(new BoxGeometry(0.62, 0.62, 0.62), box), new Mesh(new BoxGeometry(0.4, 0.14, 0.66), m), new Mesh(new BoxGeometry(0.14, 0.4, 0.66), m), new Mesh(new BoxGeometry(0.66, 0.14, 0.4), m), new Mesh(new BoxGeometry(0.66, 0.4, 0.14), m));
-      } else { gun = buildGun(p.kind); gun.root.scale.setScalar(1.5); gun.root.position.x = p.kind === "lambda" ? -0.5 : -0.25; root.add(gun.root); }
+      } else { gun = buildGun(p.kind); gun.root.scale.setScalar(1.5); gun.root.position.x = p.kind === "lambda" ? -0.5 : -0.35; root.add(gun.root); }
       const ring = new Mesh(new RingGeometry(0.62, 0.78, 28).rotateX(-Math.PI / 2), new MeshBasicMaterial({ color, side: DoubleSide }));
       ring.position.set(p.x, p.y + 0.03, p.z);
       root.position.set(p.x, p.y + 1, p.z);

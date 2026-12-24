@@ -17,7 +17,7 @@ export type FpsBody = {
   alive: boolean; level: number;
   x: number; y: number; z: number; vx: number; vy: number; vz: number; yaw: number; pitch: number;
   ground: boolean; dashT: number; dashCd: number; dashX: number; dashZ: number;
-  weapon: number; switchT: number; cd: number; charge: number; warmT: number; shells: number; rounds: number; protT: number;
+  weapon: number; switchT: number; cd: number; charge: number; warmT: number; /** Munição de cada arma, na ordem de `WEAPON_IDS`. */ ammo: number[]; protT: number;
   /** Gun Game: índice da arma imposta, mais 1; 0 deixa escolher. */ lock: number;
   /** Tiros dados: semeia a dispersão, igual nos dois lados. */ shotN: number;
 };
@@ -111,7 +111,7 @@ function walk(m: FpsMap, b: FpsBody, dx: number, dz: number) {
 
 export type FpsActs = { shot: boolean; dash: boolean; pad: boolean; jump: boolean };
 const cool = (v: number) => (v > DT * 1.001 ? v - DT : 0);
-export const ammoOf = (b: Pick<FpsBody, "shells" | "rounds" | "lock">, w: number) => (b.lock ? (w === b.lock - 1 ? Infinity : 0) : w > 2 ? 0 : w === 0 ? Infinity : w === 1 ? b.shells : b.rounds);
+export const ammoOf = (b: Pick<FpsBody, "ammo" | "lock">, w: number) => (b.lock ? (w === b.lock - 1 ? Infinity : 0) : WEAPONS[WEAPON_IDS[w]].ammo ? b.ammo[w] : Infinity);
 
 export function control(m: FpsMap, b: FpsBody, i: FpsInput): FpsActs {
   const acts: FpsActs = { shot: false, dash: false, pad: false, jump: false };
@@ -138,9 +138,9 @@ export function control(m: FpsMap, b: FpsBody, i: FpsInput): FpsActs {
     b.vx = b.dashX * v; b.vz = b.dashZ * v;
     b.vy = Math.max(0, b.vy);
   } else {
-    const k = Math.min(1, (b.ground ? FPS.accel : FPS.airAccel) * DT);
-    b.vx += (wx * FPS.speed - b.vx) * k;
-    b.vz += (wz * FPS.speed - b.vz) * k;
+    const k = Math.min(1, (b.ground ? FPS.accel : FPS.airAccel) * DT), v = FPS.speed * ((i.fire && WEAPONS[WEAPON_IDS[b.weapon]].slow) || 1);
+    b.vx += (wx * v - b.vx) * k;
+    b.vz += (wz * v - b.vz) * k;
   }
   if (i.jump && b.ground) { b.vy = FPS.jump; b.ground = false; acts.jump = true; }
   if (b.ground) for (const p of m.pads) if (b.y < 0.1 && Math.hypot(p.x - b.x, p.z - b.z) < 0.9) { b.vy = FPS.padSpeed; b.ground = false; acts.pad = true; }
@@ -157,10 +157,10 @@ export function control(m: FpsMap, b: FpsBody, i: FpsInput): FpsActs {
     else b.y = y + vy * DT;
   }
 
-  // Arma: troca, carga da Lambda e disparo.
+  // Arma: troca, carga e disparo.
   const want = b.lock ? b.lock - 1 : i.weapon;
-  if (want !== b.weapon && ammoOf(b, want) > 0) { b.weapon = want; b.switchT = FPS.switchTime; b.charge = 0; }
-  if (ammoOf(b, b.weapon) <= 0 && b.cd <= 0) { b.weapon = 0; b.switchT = FPS.switchTime; b.charge = 0; }
+  if (want !== b.weapon && ammoOf(b, want) > 0) { b.weapon = want; b.switchT = FPS.switchTime; b.charge = b.warmT = 0; }
+  if (ammoOf(b, b.weapon) <= 0 && b.cd <= 0) { b.weapon = 0; b.switchT = FPS.switchTime; b.charge = b.warmT = 0; }
   const w = WEAPONS[WEAPON_IDS[b.weapon]];
   if (b.switchT > 0 || b.cd > 0) return acts;
   if (!i.fire) { b.charge = 0; return acts; }
@@ -169,8 +169,9 @@ export function control(m: FpsMap, b: FpsBody, i: FpsInput): FpsActs {
   b.charge = 0;
   b.cd = w.interval;
   b.protT = 0;
-  if (b.weapon === 1 && !b.lock) b.shells--;
-  if (b.weapon === 2) { if (!b.lock) b.rounds--; b.warmT = FPS.warmTime; }
+  if (w.ammo && !b.lock) b.ammo[b.weapon]--;
+  if (w.hot) b.warmT = w.hot;
+  if (w.lunge && b.dashT <= 0) { b.vx += c * w.lunge; b.vz += s * w.lunge; }
   b.shotN++;
   acts.shot = true;
   return acts;
@@ -225,7 +226,19 @@ export function pastOf(p: FpsPlayer, view: number): Pos {
 export type Strike = { d: number; head: boolean; x: number; y: number; z: number };
 /** Quem um tiro atinge e com quanto dano. O navegador usa a mesma conta para mostrar o acerto na hora. */
 export function strike<T extends Pos>(m: FpsMap, o: Parameters<typeof raysOf>[0], level: number, foes: T[]): Map<T, Strike> {
-  const w = WEAPONS[WEAPON_IDS[o.w]], sum = new Map<T, Strike>();
+  const w = WEAPONS[WEAPON_IDS[o.w]], sum = new Map<T, Strike>(), power = 1 + FPS.damagePerLevel * (level - 1);
+  if (w.arc) {
+    // Golpe: todos à frente, ao alcance e sem parede no meio.
+    const eye = { x: o.x, y: o.y + FPS.eye, z: o.z }, c = Math.cos(o.pitch), aim = { x: Math.cos(o.yaw) * c, y: Math.sin(o.pitch), z: Math.sin(o.yaw) * c };
+    for (const f of foes) {
+      // O ponto do corpo mais perto da altura dos olhos.
+      const to = { x: f.x - eye.x, y: Math.max(f.y + 0.2, Math.min(f.y + FPS.height, eye.y)) - eye.y, z: f.z - eye.z }, d = Math.hypot(to.x, to.y, to.z) || 1;
+      if (d - FPS.hitHalf > w.range || (to.x * aim.x + to.y * aim.y + to.z * aim.z) / d < Math.cos(d < 1 ? 1.4 : w.arc)) continue;
+      if (castWorld(m, { ...eye, dx: to.x / d, dy: to.y / d, dz: to.z / d }, d) < d - 0.01) continue;
+      sum.set(f, { d: w.damage * power, head: false, x: f.x, y: f.y + 1.1, z: f.z });
+    }
+    return sum;
+  }
   for (const r of raysOf(o)) {
     let best = castWorld(m, r, w.range), who: T | null = null;
     for (const f of foes) { const d = castBody(r, f); if (d < best) { best = d; who = f; } }
@@ -239,7 +252,7 @@ export function strike<T extends Pos>(m: FpsMap, o: Parameters<typeof raysOf>[0]
         if (d >= w.blast.radius) continue;
         const to = { x: f.x - p.x, y: f.y + 0.9 - p.y, z: f.z - p.z }, len = Math.hypot(to.x, to.y, to.z) || 1;
         if (castWorld(m, { ...p, dx: to.x / len, dy: to.y / len, dz: to.z / len }, len) < len - 0.01) continue;
-        sum.set(f, { d: w.blast.damage * (1 - 0.7 * (d / w.blast.radius)) * (1 + FPS.damagePerLevel * (level - 1)), head: false, x: f.x, y: f.y + 0.9, z: f.z });
+        sum.set(f, { d: w.blast.damage * (1 - 0.7 * (d / w.blast.radius)) * power, head: false, x: f.x, y: f.y + 0.9, z: f.z });
       }
     }
     if (!who) continue;
@@ -247,7 +260,7 @@ export function strike<T extends Pos>(m: FpsMap, o: Parameters<typeof raysOf>[0]
     // A altura no centro do alvo decide se foi na cabeça.
     const mid = r.y + r.dy * Math.hypot(who.x - r.x, who.z - r.z) / Math.max(0.2, Math.hypot(r.dx, r.dz));
     const head = w.head > 1 && mid - who.y >= FPS.headFrom, hit = sum.get(who) ?? { d: 0, head: false, x, y, z };
-    hit.d += w.damage * (1 - (1 - w.falloff) * (best / w.range)) * (head ? w.head : 1) * (1 + FPS.damagePerLevel * (level - 1));
+    hit.d += w.damage * (1 - (1 - w.falloff) * (best / w.range)) * (head ? w.head : 1) * power;
     hit.head ||= head;
     sum.set(who, hit);
   }
@@ -304,7 +317,7 @@ function gain(s: FpsState, p: FpsPlayer, xp: number, bump: "minor" | "patch") {
 export function addPlayer(s: FpsState, id: number): FpsPlayer {
   const p: FpsPlayer = {
     id, alive: false, level: 1, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0, ground: true, dashT: 0, dashCd: 0, dashX: 0, dashZ: 0,
-    weapon: 0, switchT: 0, cd: 0, charge: 0, warmT: 0, shells: 0, rounds: 0, protT: 0, lock: s.guns ? lockOf(0) : 0, shotN: 0,
+    weapon: 0, switchT: 0, cd: 0, charge: 0, warmT: 0, ammo: WEAPON_IDS.map(() => 0), protT: 0, lock: s.guns ? lockOf(0) : 0, shotN: 0,
     hp: 0, respawnT: 0, calmT: 0, bornAt: 0, score: 0, kills: 0, deaths: 0, assists: 0, dealt: 0, streak: 0, bestStreak: 0, shots: 0, hits: 0,
     xp: 0, minor: 0, patch: 0, hurtBy: [], past: [],
   };
@@ -327,7 +340,7 @@ function spawn(s: FpsState, p: FpsPlayer) {
   }).sort((q, r) => r.v - q.v)[0].a;
   Object.assign(p, {
     alive: true, x, y, z, vx: 0, vy: 0, vz: 0, ground: true, yaw: view, pitch: 0, hp: fpsMaxHp(p.level), dashT: 0, dashCd: 0,
-    weapon: p.lock ? p.lock - 1 : 0, switchT: 0, cd: 0, charge: 0, warmT: 0, shells: p.level >= 4 ? WEAPONS.rust.ammo : 0, rounds: 0, protT: FPS.protection,
+    weapon: p.lock ? p.lock - 1 : 0, switchT: 0, cd: 0, charge: 0, warmT: 0, ammo: WEAPON_IDS.map((w) => (w === "rust" && p.level >= 4 ? WEAPONS.rust.ammo : 0)), protT: FPS.protection,
     respawnT: 0, calmT: 0, bornAt: s.tick, hurtBy: [], past: [{ k: s.tick, x, y, z }],
   });
   s.events.push({ k: "spawn", id: p.id });
@@ -338,9 +351,9 @@ function collect(s: FpsState, p: FpsPlayer) {
     const max = fpsMaxHp(p.level);
     if (o.kind === "health") { if (p.hp >= max) return; p.hp = Math.min(max, p.hp + FPS.health); s.pickups[i] = FPS.healthRespawn; }
     else {
-      const key = o.kind === "rust" ? "shells" : "rounds", full = WEAPONS[o.kind].ammo;
-      if (p[key] >= full) return;
-      p[key] = full;
+      const w = WEAPON_IDS.indexOf(o.kind), full = WEAPONS[o.kind].ammo;
+      if (p.ammo[w] >= full) return;
+      p.ammo[w] = full;
       s.pickups[i] = FPS.weaponRespawn;
     }
     s.events.push({ k: "pickup", id: p.id, i });

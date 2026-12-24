@@ -33,6 +33,8 @@ export class FpsGame {
   private alive = false;
   /** Há um tiro próprio que ainda não foi desenhado. */
   private fresh = false;
+  /** Números dos tiros próprios já desenhados nesta partida. */
+  private drawn = new Set<number>();
   private opt!: Options;
   me = 0;
   mode: "fps" | "gungame" = "fps";
@@ -57,6 +59,7 @@ export class FpsGame {
     this.events = [];
     this.snap = null;
     this.walked.clear();
+    this.drawn.clear();
     this.want = this.acc = 0;
     this.alive = this.charging = false;
   }
@@ -64,7 +67,7 @@ export class FpsGame {
     const b = this.predictor.body;
     if (!b?.alive || b.lock) return;
     let n = w.slot ?? this.want;
-    if (w.by) for (let k = 0; k < 3; k++) { n = (n + w.by + 3) % 3; if (ammoOf(b, n) > 0) break; }
+    if (w.by) for (let k = 0; k < WEAPON_IDS.length; k++) { n = (n + w.by + WEAPON_IDS.length) % WEAPON_IDS.length; if (ammoOf(b, n) > 0) break; }
     if (ammoOf(b, n) > 0 && n !== this.want) { this.want = n; this.o.sound.swap(); }
   }
 
@@ -84,7 +87,10 @@ export class FpsGame {
     for (const e of m.E ?? []) {
       const own = e[1];
       if (!("id" in own && own.id === this.me) && !("by" in own && own.by === this.me)) this.events.push(e);
-      else if (own.k !== "shot" && own.k !== "dash" && own.k !== "pad") this.event(own);
+      else if (own.k === "shot") {
+        // Depois de um engasgo, o tiro pode sair só na conta do servidor: aparece agora, em vez de sumir.
+        if (!this.drawn.has(own.n)) { this.drawn.add(own.n); mark("fps:late"); this.event(own); }
+      } else if (own.k !== "dash" && own.k !== "pad") this.event(own);
     }
   }
   /** Um tick local: lê os controles, prevê e envia. */
@@ -102,6 +108,7 @@ export class FpsGame {
       this.trigger.fired();
       mark("fps:shot");
       const shot = { id: this.me, n: b.shotN, w: b.weapon, x: b.x, y: b.y, z: b.z, yaw: b.yaw, pitch: b.pitch };
+      this.drawn.add(b.shotN);
       this.event({ k: "shot", ...shot });
       this.fresh = true;
       // Mesma conta e mesmo instante que o servidor vai conferir.
@@ -118,7 +125,7 @@ export class FpsGame {
     if (acts.dash) this.event({ k: "dash", id: this.me, x: b.x, y: b.y, z: b.z });
     if (acts.pad) this.event({ k: "pad", id: this.me, x: b.x, y: b.y, z: b.z });
     if (acts.jump) s.jump(b.x, b.z);
-    if (b.charge > 0 && !this.charging) s.charge(b.warmT > 0 ? WEAPONS.lambda.warm : WEAPONS.lambda.cold);
+    if (b.charge > 0 && !this.charging) { const w = WEAPONS[WEAPON_IDS[b.weapon]]; s.charge(b.warmT > 0 ? w.warm : w.cold); }
     this.charging = b.charge > 0;
   }
 
@@ -188,7 +195,7 @@ export class FpsGame {
     const { sound: s, hud } = this.o, me = this.me, v = this.view, color = (id: number) => this.people.get(id)?.color ?? "#ffffff";
     const where = (id: number) => (id === me && this.predictor.body) || this.seen.find((t) => t.id === id) || { x: 0, y: 0, z: 0 };
     switch (e.k) {
-      case "shot": { s.shot(WEAPON_IDS[e.w], e.x, e.z); const at = v.shot(e, me, this.seen); if (at) s.blast(at.x, at.z, false); break; }
+      case "shot": { s.gun(WEAPON_IDS[e.w], e.x, e.z); const at = v.shot(e, me, this.seen); if (at) s.blast(at.x, at.z, false); break; }
       case "hit":
         if (e.id === me) {
           v.hit(e, color(e.id), me);

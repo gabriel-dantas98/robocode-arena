@@ -2,7 +2,7 @@
 import { Color, CylinderGeometry, Float32BufferAttribute, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, Quaternion, Vector3, type Material } from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { COLORS } from "../../shared/content";
-import { WEAPON_IDS, WEAPONS, type WeaponId } from "../../shared/fps/content";
+import { WEAPONS, type WeaponId } from "../../shared/fps/content";
 import { darkMat, Parts, whiteMat, type Slot, type TankModel } from "../render/models";
 
 type P3 = [number, number, number];
@@ -159,9 +159,88 @@ const GUNS: Record<WeaponId, Build> = {
       for (let i = 0; i < 3; i++) { const a = (i / 3) * Math.PI * 2 + Math.PI / 2; p.tube("shade", 0.034, 0.05, 0, Math.cos(a) * 0.048, Math.sin(a) * 0.048, 8).tube("glow", 0.02, 0.056, 0, Math.cos(a) * 0.048, Math.sin(a) * 0.048, 7); }
     } },
   },
+  // Revólver: as duas cobras do logo, a azul no cano e a amarela enrolada nele.
+  python: {
+    paint: "#3776ab", shade: "#c3ccd6",
+    body(p) {
+      p.prism("shade", [[-0.2, -0.3], [-0.04, -0.3], [0.06, 0.0], [-0.1, 0.05], [-0.16, -0.06]], 0.1, 0, 0.025).prism("dark", [[0.05, -0.1], [0.2, -0.1], [0.2, -0.07], [0.05, -0.07]], 0.04, 0, 0.006);
+      p.prism("paint", [[-0.15, 0.02], [0.02, -0.04], [0.06, -0.05], [0.06, 0.2], [-0.1, 0.19], [-0.17, 0.1]], 0.13, 0, 0.025).box("paint", 0.28, 0.035, 0.09, 0.17, 0.195, 0).box("paint", 0.28, 0.035, 0.08, 0.17, -0.045, 0);
+      rod(p, "dark", 0.028, 0.02, [-0.14, 0.14, 0], [-0.22, 0.22, 0], 6);
+      // Cano pesado, com trilho em cima e a haste embaixo.
+      p.prism("paint", [[0.3, -0.05], [0.4, -0.06], [0.8, 0.02], [0.82, 0.18], [0.3, 0.2]], 0.1, 0, 0.022).tube("shade", 0.052, 0.54, 0.6, 0.11, 0, 10).tube("dark", 0.032, 0.012, 0.874, 0.11, 0, 10).box("dark", 0.42, 0.025, 0.03, 0.55, 0.205, 0).box("dark", 0.03, 0.035, 0.08, -0.08, 0.215, 0).box("accent", 0.012, 0.1, 0.035, -0.166, 0.07, 0).box("glow", 0.03, 0.045, 0.02, 0.79, 0.225, 0);
+      // A cobra: dá duas voltas no cano e olha para a frente.
+      const at = (i: number): P3 => { const a = i * 0.72 + 0.6; return [0.36 + i * 0.021, 0.085 + Math.sin(a) * 0.125, Math.cos(a) * 0.098]; };
+      for (let i = 0; i < 18; i++) rod(p, "accent", 0.026 + Math.min(i, 6) * 0.002, 0.027 + Math.min(i, 6) * 0.002, at(i), at(i + 1), 6);
+      const h = at(18);
+      p.ball("accent", 0.058, h[0] + 0.03, h[1] + 0.01, h[2], 1.5, 0.8, 1).ball("dark", 0.014, h[0] + 0.06, h[1] + 0.045, h[2] + 0.03).ball("dark", 0.014, h[0] + 0.06, h[1] + 0.045, h[2] - 0.03);
+    },
+    spin: { at: [0.18, 0.075, 0], axis: "x", make(p) {
+      p.tube("shade", 0.105, 0.2, 0, 0, 0, 12);
+      for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2; p.tube("dark", 0.024, 0.206, 0, Math.cos(a) * 0.066, Math.sin(a) * 0.066, 7).tube("accent", 0.017, 0.21, 0, Math.cos(a) * 0.066, Math.sin(a) * 0.066, 6).box("paint", 0.12, 0.02, 0.02, 0.03, Math.cos(a + 0.52) * 0.1, Math.sin(a + 0.52) * 0.1); }
+    } },
+  },
+  // Minigun: sete canos, um por raio do leme, que gira junto.
+  kubernetes: {
+    paint: "#326ce5", shade: "#a9b9d6",
+    body(p) {
+      grip(p);
+      p.prism("paint", [[-0.22, -0.02], [-0.14, -0.09], [0.16, -0.1], [0.26, -0.02], [0.26, 0.12], [0.14, 0.16], [-0.14, 0.15], [-0.22, 0.09]], 0.24, 0, 0.045).tube("white", 0.15, 0.06, 0.28, 0.05, 0, 14);
+      // Motor à vista na traseira, com o leme.
+      p.tube("dark", 0.085, 0.06, -0.24, 0.035, 0, 14).ring("white", 0.07, 0.012, -0.275, 0.035, 0, 14, true).tube("glow", 0.022, 0.02, -0.275, 0.035, 0, 7);
+      for (let i = 0; i < 7; i++) { const a = (i / 7) * Math.PI * 2 + Math.PI / 2; rod(p, "white", 0.008, 0.008, [-0.275, 0.035, 0], [-0.275, 0.035 + Math.sin(a) * 0.095, Math.cos(a) * 0.095], 4); }
+      for (const s of [-1, 1]) {
+        // Heptágono do logo nas laterais.
+        disc(p, "white", 0.09, 0.02, 0.03, 0.035, s * 0.122, 7); disc(p, "paint", 0.073, 0.026, 0.03, 0.035, s * 0.122, 7); disc(p, "glow", 0.022, 0.032, 0.03, 0.035, s * 0.122, 7);
+        for (let i = 0; i < 7; i++) { const a = (i / 7) * Math.PI * 2 + Math.PI / 2; rod(p, "white", 0.007, 0.007, [0.03, 0.035, s * 0.137], [0.03 + Math.cos(a) * 0.06, 0.035 + Math.sin(a) * 0.06, s * 0.137], 4); }
+      }
+      // Alça em cima e caixa de munição embaixo.
+      rod(p, "dark", 0.045, 0.03, [0.3, -0.06, -0.08], [0.32, -0.14, -0.12], 7);
+      p.prism("dark", [[0.08, -0.32], [0.28, -0.32], [0.28, -0.09], [0.08, -0.09]], 0.2, 0, 0.02).box("accent", 0.21, 0.03, 0.206, 0.18, -0.15, 0).box("glow", 0.02, 0.09, 0.02, 0.285, -0.23, 0);
+    },
+    spin: { at: [0, 0.05, 0], axis: "x", make(p) {
+      for (let i = 0; i < 7; i++) {
+        const a = (i / 7) * Math.PI * 2, y = Math.cos(a), z = Math.sin(a);
+        p.tube("shade", 0.024, 0.74, 0.67, y * 0.078, z * 0.078, 7).tube("dark", 0.014, 0.012, 1.042, y * 0.078, z * 0.078, 6);
+        rod(p, "white", 0.012, 0.012, [0.86, y * 0.03, z * 0.03], [0.86, y * 0.215, z * 0.215], 5);
+      }
+      p.tube("dark", 0.1, 0.035, 0.44, 0, 0, 14).tube("accent", 0.103, 0.03, 0.99, 0, 0, 14).ring("white", 0.165, 0.02, 0.86, 0, 0, 14, true).tube("glow", 0.03, 0.68, 0.67, 0, 0, 7);
+    } },
+  },
+  // Lança-chamas: a tocha do logo na boca e dois tanques atrás.
+  prometheus: {
+    paint: "#e6522c", shade: "#59616d",
+    body(p) {
+      grip(p);
+      p.prism("shade", [[-0.3, -0.02], [0.24, -0.05], [0.32, 0.02], [0.32, 0.11], [0.2, 0.15], [-0.26, 0.15], [-0.32, 0.08]], 0.15, 0, 0.03);
+      for (const s of [-1, 1]) {
+        p.tube("paint", 0.075, 0.36, -0.16, 0.19, s * 0.083, 10).ball("paint", 0.075, -0.34, 0.19, s * 0.083).ball("paint", 0.075, 0.02, 0.19, s * 0.083).tube("white", 0.078, 0.035, -0.1, 0.19, s * 0.083, 10).tube("dark", 0.025, 0.05, 0.1, 0.19, s * 0.083, 7);
+        rod(p, "dark", 0.016, 0.016, [0.12, 0.19, s * 0.083], [0.36, 0.1, s * 0.05], 6);
+      }
+      p.tube("shade", 0.055, 0.42, 0.5, 0.05, 0, 10).tube("paint", 0.085, 0.24, 0.5, 0.05, 0, 10);
+      for (let i = 0; i < 3; i++) p.tube("dark", 0.088, 0.02, 0.43 + i * 0.07, 0.05, 0, 10);
+      // Boca em copa, como a da tocha.
+      p.add("white", new CylinderGeometry(0.13, 0.065, 0.15, 10).rotateZ(-Math.PI / 2), 0.78, 0.05, 0).tube("dark", 0.1, 0.012, 0.858, 0.05, 0, 10).tube("glow", 0.06, 0.02, 0.862, 0.05, 0, 8);
+      rod(p, "shade", 0.013, 0.013, [0.6, -0.04, 0], [0.86, -0.1, 0], 6); p.ball("glow", 0.026, 0.885, -0.09, 0, 1.4, 1, 1);
+      // Manômetro voltado para quem segura.
+      p.tube("white", 0.05, 0.03, -0.02, 0.3, 0, 12).tube("dark", 0.04, 0.012, -0.037, 0.3, 0, 12).box("glow", 0.01, 0.036, 0.01, -0.046, 0.314, 0);
+    },
+  },
+  // Marreta: os blocos do logo formam a cabeça, na ponta de um cabo longo.
+  terraform: {
+    paint: "#7b42bc", shade: "#4b2a7a",
+    body(p) {
+      rod(p, "dark", 0.034, 0.03, [-0.14, -0.42, 0], [0.26, 0.62, 0], 8);
+      for (let i = 0; i < 4; i++) { const k = i * 0.055; rod(p, "accent", 0.042, 0.042, [-0.08 + k * 0.385, -0.27 + k, 0], [-0.072 + k * 0.385, -0.25 + k, 0], 8); }
+      p.ball("accent", 0.05, -0.14, -0.43, 0);
+      // Quatro losangos: três na frente e o quarto atrás, como no logo.
+      const slab = (slot: Slot, x: number, y: number, z: number, w: number) => p.prism(slot, [[x, y], [x + 0.19, y + 0.07], [x + 0.19, y + 0.28], [x, y + 0.21]], w, z, 0.022);
+      slab("paint", 0.02, 0.5, 0, 0.27); slab("accent", 0.23, 0.575, 0, 0.27); slab("paint", 0.44, 0.65, 0, 0.27); slab("shade", -0.19, 0.425, 0, 0.27);
+      p.prism("glow", [[0.2, 0.6], [0.24, 0.614], [0.24, 0.8], [0.2, 0.786]], 0.24, 0, 0.008).prism("glow", [[0.41, 0.675], [0.45, 0.689], [0.45, 0.875], [0.41, 0.861]], 0.24, 0, 0.008).box("white", 0.02, 0.18, 0.22, 0.65, 0.83, 0);
+    },
+  },
 };
 /** Onde a mão de apoio segura cada arma. */
-export const SUPPORT: Record<WeaponId, P3> = { go: [0.3, -0.09, -0.04], rust: [0.43, -0.12, -0.03], lambda: [0.44, -0.1, -0.02], docker: [0.36, -0.14, -0.05], otel: [0.42, -0.1, -0.03] };
+export const SUPPORT: Record<WeaponId, P3> = { go: [0.3, -0.09, -0.04], rust: [0.43, -0.12, -0.03], lambda: [0.44, -0.1, -0.02], docker: [0.36, -0.14, -0.05], otel: [0.42, -0.1, -0.03], python: [0.03, -0.22, -0.05], kubernetes: [0.32, -0.15, -0.13], prometheus: [0.5, -0.07, -0.03], terraform: [-0.1, -0.35, -0.02] };
 export type Gun = { root: Group; glow: MeshBasicMaterial; /** Move as peças: força do coice, de 0 a 1, e o tempo. */ move(kick: number, dt: number): void; dispose(): void };
 /** As armas são iguais para todos: a geometria é feita uma vez. */
 const cast = new Map<WeaponId, { body: Group; spin?: Group; slide?: Group }>(), steel = solid();
@@ -184,7 +263,7 @@ export function buildGun(id: WeaponId): Gun {
   return {
     root, glow,
     move(kick, dt) {
-      speed = Math.max(speed * Math.exp(-dt * 3.5), kick > 0.2 ? (id === "go" ? 26 : id === "docker" ? 5 : 9) * Math.min(1, kick * 2) : 0);
+      speed = Math.max(speed * Math.exp(-dt * 3.5), kick > (id === "kubernetes" ? 0.05 : 0.2) ? (({ go: 26, kubernetes: 34, docker: 5 } as Partial<Record<WeaponId, number>>)[id] ?? 9) * Math.min(1, kick * (id === "kubernetes" ? 4 : 2)) : 0);
       if (spin) spin.rotation[b.spin!.axis] += speed * dt;
       if (slide) slide.position.x = -Math.min(1, kick) * 0.13;
     },
@@ -297,14 +376,20 @@ export function buildRobot(color: string, level = 1): Robot {
   const arms = make((p) => arm(p, 1, [0.12, -0.24, 0.38], [0.4, -0.16, 0.18]));
   arms.position.y = 1.1;
   const at: P3 = [0.45, -0.02, 0.18];
-  const guns = Object.fromEntries(WEAPON_IDS.map((id) => {
-    const g = buildGun(id), k = SUPPORT[id], hold = make((p) => arm(p, -1, [0.24, -0.27, -0.3], [at[0] + k[0] * 0.7, at[1] + k[1], at[2] + k[2]]));
-    g.root.position.set(...at);
-    const set = new Group();
-    set.add(g.root, hold);
-    arms.add(set);
-    return [id, { ...g, set }];
-  })) as Record<WeaponId, Gun & { set: Group }>;
+  // Cada arma só é montada na primeira vez em que aparece na mão.
+  const guns = new Map<WeaponId, Gun & { set: Group }>();
+  const held = (id: WeaponId) => {
+    let e = guns.get(id);
+    if (!e) {
+      const g = buildGun(id), k = SUPPORT[id], hold = make((p) => arm(p, -1, [0.24, -0.27, -0.3], [at[0] + k[0] * 0.7, at[1] + k[1], at[2] + k[2]]));
+      g.root.position.set(...at);
+      const set = new Group();
+      set.add(g.root, hold);
+      arms.add(set);
+      guns.set(id, e = { ...g, set });
+    }
+    return e;
+  };
   const root = new Group(), body = new Group(), turret = new Group();
   body.add(...legs);
   turret.add(torso, head, arms);
@@ -324,12 +409,13 @@ export function buildRobot(color: string, level = 1): Robot {
       const bob = Math.abs(Math.cos(o.phase)) * o.stride * 0.05;
       turret.position.y = bob;
       head.rotation.z = o.pitch * 0.7;
-      arms.rotation.z = o.pitch;
+      arms.rotation.z = o.pitch - (WEAPONS[o.weapon].arc ? o.kick * 0.9 : 0);
       arms.position.x = -o.kick * 0.08;
-      for (const id of Object.keys(guns) as WeaponId[]) guns[id].set.visible = id === o.weapon;
-      guns[o.weapon].move(o.kick, o.dt);
+      const gun = held(o.weapon);
+      for (const g of guns.values()) g.set.visible = g === gun;
+      gun.move(o.kick, o.dt);
     },
-    dispose() { free(root); for (const m of own) m.dispose(); for (const g of Object.values(guns)) g.dispose(); },
+    dispose() { free(root); for (const m of own) m.dispose(); for (const g of guns.values()) g.dispose(); },
   };
   model.pose({ pitch: 0, phase: 0, stride: 0, air: 0, weapon: "go", kick: 0, dt: 0 });
   return model;
