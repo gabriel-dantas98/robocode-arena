@@ -21,20 +21,23 @@ const logo = () => el("h1", { cls: "logo" }, el("span", {}, "Infra"), el("b", {}
 
 export const title = (go: Fn) => el("section", { cls: "screen title", onclick: go }, logo(), el("p", { cls: "press" }, "Pressione qualquer tecla"));
 
-export function menu(a: { quick: Fn; fps: Fn; create: Fn; join: Fn; train: Fn; garage: Fn; options: Fn }, me: Profile) {
-  const item = (label: string, text: string, f: Fn, o = {}) =>
-    el("button", { type: "button", cls: "item", onclick: f, k: label, ...o }, el("b", {}, label), el("span", {}, text));
+export type Mode = "robots" | "tanks";
+export function menu(a: { quick: Fn; fps: Fn; create: Fn; join: Fn; train: Fn; garage: Fn; options: Fn; look: (m: Mode) => void }, me: Profile) {
+  const mode = (name: string, text: string, tag: string, look: Mode, f: Fn, o = {}) =>
+    el("button", { type: "button", cls: `mode ${look}`, onclick: f, onfocus: () => a.look(look), onpointerenter: () => a.look(look), k: name, ...o },
+      el("b", {}, name), el("span", {}, text), el("em", {}, tag));
+  const item = (label: string, text: string, f: Fn) => el("button", { type: "button", cls: "item", onclick: f, k: label }, el("b", {}, label), el("span", {}, text));
   return el("section", { cls: "screen menu" }, logo(),
-    el("nav", {},
-      item("Jogo rápido", "Entra numa partida de tanques agora", a.quick, { autofocus: true, cls: "item main" }),
-      item("FPS", "Primeira pessoa, todos contra todos", a.fps, { cls: "item second" }),
-      item("Criar sala", "Convide o time por link", a.create),
-      item("Entrar com código", "Alguém já criou a sala", a.join),
-      item("Treino", "Só você contra bots", a.train),
-      item("Garagem", me.name ? `${me.name}, de ${CLASSES[me.cls].name}` : "Escolha tanque, cor e nick", a.garage),
-      item("Opções", "Vídeo, som e acessibilidade", a.options),
-    ),
-  );
+    el("nav", { "aria-label": "Menu" },
+      el("div", { cls: "modes" },
+        mode("FPS", "Primeira pessoa num cluster Kubernetes", "até 10 pessoas", "robots", a.fps, { autofocus: true }),
+        mode("Tanques", "Nove tecnologias, quatro mapas", "até 12 pessoas", "tanks", a.quick)),
+      el("div", { cls: "items" },
+        item("Criar sala", "Convide o time por link", a.create),
+        item("Entrar com código", "Alguém já criou a sala", a.join),
+        item("Treino", "Só você contra bots", a.train),
+        item("Garagem", me.name ? `${me.name}, de ${CLASSES[me.cls].name}` : "Escolha tanque, cor e nick", a.garage),
+        item("Opções", "Vídeo, som e controles", a.options))));
 }
 
 export function garage(me: Profile, o: { done: (p: Profile) => void; back: Fn; preview: (p: Profile) => void; action: string }) {

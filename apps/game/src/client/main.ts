@@ -13,6 +13,7 @@ import { Net, type Lost } from "./net";
 import { Interpolator, Predictor } from "./predict";
 import { ArenaView, hide, type ViewState, type ViewTank } from "./render/arena";
 import { Engine } from "./render/engine";
+import { Home } from "./render/home";
 import { Stage } from "./render/stage";
 import { loadOptions, loadProfile, saveOptions, saveProfile } from "./store";
 import { Nav } from "./ui/dom";
@@ -25,6 +26,7 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 class App {
   private engine = new Engine($<HTMLCanvasElement>("view"));
   private arena = new ArenaView();
+  private home = new Home();
   private stage = new Stage();
   private sound = new Sound();
   private controls = new Controls($("view"));
@@ -74,7 +76,7 @@ class App {
     this.nav.onMove = () => this.sound.move();
     this.nav.onBack = () => this.back();
     this.uiRoot.addEventListener("click", (e) => { if ((e.target as Element).closest("button, a")) this.sound.click(); });
-    this.uiRoot.addEventListener("pointerover", (e) => { if (e.pointerType === "mouse" && (e.target as Element).closest(".item")) this.sound.move(); });
+    this.uiRoot.addEventListener("pointerover", (e) => { if (e.pointerType === "mouse" && (e.target as Element).closest(".item, .mode")) this.sound.move(); });
     this.controls.onPause = () => this.back();
     this.controls.onScore = (on) => this.hud.showBoard(on && this.screen === "game");
     document.addEventListener("visibilitychange", () => {
@@ -90,6 +92,7 @@ class App {
       e.preventDefault();
       go();
     });
+    this.home.dress(this.me);
     this.show("title", ui.title(go));
     requestAnimationFrame((t) => this.frame(t));
   }
@@ -132,6 +135,7 @@ class App {
     this.sound.intensity = 0;
     if (location.pathname !== "/") history.replaceState(null, "", "/");
     const home = () => this.menu();
+    this.home.dress(this.me);
     this.show("menu", ui.menu({
       quick: () => this.withProfile(() => this.connect({ do: "quick" })),
       fps: () => this.withProfile(() => this.connect({ do: "quick", mode: "fps" })),
@@ -140,6 +144,7 @@ class App {
       train: () => this.train(),
       garage: () => this.garage(home, "Salvar", home),
       options: () => this.options(home),
+      look: (m) => { this.home.squad = m; },
     }, this.me));
   }
   private train() {
@@ -183,7 +188,7 @@ class App {
     this.arena.flashScale = o.calm ? 0.15 : 1;
     this.fpsGame?.options(o);
     document.body.classList.toggle("calm", o.calm);
-    if (quality) { this.engine.setQuality(o.quality); this.arena.setQuality(o.quality); this.fpsGame?.view.setQuality(o.quality); }
+    if (quality) { this.engine.setQuality(o.quality); this.arena.setQuality(o.quality); this.home.setQuality(o.quality); this.fpsGame?.view.setQuality(o.quality); }
   }
   private pause() {
     this.paused = true;
@@ -383,7 +388,12 @@ class App {
     }
     if (this.screen === "game" && this.snap) this.gameFrame(dt);
     else if (this.screen === "garage" || this.screen === "result") { this.stage.update(dt); this.engine.render(this.stage); return; }
-    else this.demoFrame(dt);
+    else if (this.screen !== "room") {
+      if (this.screen === "title") this.home.squad = "all";
+      this.home.update(dt, this.opt.calm);
+      this.engine.render(this.home);
+      return;
+    } else this.demoFrame(dt);
     this.engine.render(this.arena);
   }
 

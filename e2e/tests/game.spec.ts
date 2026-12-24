@@ -55,7 +55,7 @@ test("duas pessoas: link, partida em times, resultado e volta à sala", async ({
 
 test("primeira vez: escolhe nick e entra pelo jogo rápido", async ({ browser }) => {
   const { page, errors } = await player(browser, "");
-  await page.getByRole("button", { name: "Jogo rápido" }).click();
+  await page.getByRole("button", { name: /^Tanques/ }).click();
   await page.getByRole("button", { name: "Jogar" }).click();
   await expect(page.getByRole("alert")).toContainText("2 letras");
   await page.getByLabel("Nick").fill("Novata");
@@ -73,9 +73,9 @@ test("código inexistente explica o problema; menus funcionam só com o teclado"
   const { page } = await player(browser, "Ana", "/g/ZZZZZ");
   await expect(page.getByRole("alertdialog")).toContainText("Sala não encontrada");
   await page.keyboard.press("Escape");
-  await expect(page.getByRole("button", { name: "Jogo rápido" })).toBeFocused();
-  await page.keyboard.press("ArrowDown");
   await expect(page.getByRole("button", { name: /^FPS/ })).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByRole("button", { name: /^Tanques/ })).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await expect(page.getByRole("button", { name: "Criar sala" })).toBeFocused();
 });
@@ -101,7 +101,7 @@ test("o próprio tiro aparece na hora, mesmo com 150 ms de rede", async ({ brows
   await page.goto("/");
   await expect(page.locator(".title")).toBeVisible();
   await page.keyboard.press("Enter");
-  await page.getByRole("button", { name: "Jogo rápido" }).click();
+  await page.getByRole("button", { name: /^Tanques/ }).click();
   await expect(page.locator("#hud")).toBeVisible();
   await page.mouse.move(300, 60);
   await page.mouse.down();
