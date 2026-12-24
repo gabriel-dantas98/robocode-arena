@@ -77,6 +77,8 @@ cd apps/game && bun run build && GAME_MATCH_SECONDS=20 bun run start
 cd e2e && bun install && ARENA_URL=http://127.0.0.1:7620 bunx playwright test
 ```
 
+Para conferir a versão publicada, aponte `ARENA_URL` para o endereço dela e rode `bunx playwright test -g "próprio tiro|primeira vez|inexistente"`. O teste do tiro soma 150 ms de rede e mede quanto o projétil demora para aparecer na tela.
+
 Teste de carga com 40 clientes: `bun run load` em `apps/game`, com o servidor no ar.
 
 Design: [jogo base e próximas etapas](docs/superpowers/specs/2026-12-23-arena-jogo-base-design.md) e [elenco, evolução e mapas](docs/superpowers/specs/2026-12-24-elenco-tech-e-evolucao.md). Hospedagem: [docs/DEPLOY.md](docs/DEPLOY.md).

@@ -48,6 +48,8 @@ class App {
   private paused = false;
   /** O super já estava carregado no quadro anterior. */
   private charged = false;
+  /** Último disparo próprio que já apareceu na tela. */
+  private drawn = 0;
   private live = false;
   private level: BotLevel = "mid";
   private demo = this.newDemo();
@@ -285,7 +287,7 @@ class App {
         this.snap = m;
         this.interp.add(m, performance.now() / 1000);
         this.predictor.others = m.T.filter((t) => t[0] !== this.id && t[9] & FLAG.alive && !(t[9] & FLAG.leap)).map(decodeTank);
-        this.predictor.reconcile(m);
+        this.predictor.reconcile(m, performance.now() / 1000);
         if (m.S) this.hud.setScores(m.S);
         for (const e of m.E ?? []) {
           if (!urgent(e[1], this.id)) this.events.push(e);
@@ -312,6 +314,7 @@ class App {
     this.arena.setMap(this.room!.arena);
     this.predictor.setMap(this.room!.arena);
     this.charged = false;
+    this.drawn = 0;
     this.hud.reset();
     this.hud.setPeople(this.people, this.room!.mode);
     this.interp.reset();
@@ -364,10 +367,15 @@ class App {
     const b = this.predictor.body;
     if (!b) return;
     const i = quantize({ seq: ++this.seq, ...this.controls.sample(() => this.aim()) });
-    const acts = this.predictor.push(i);
+    const acts = this.predictor.push(i, performance.now() / 1000);
     this.net.input(i);
     if (!acts) return;
-    if (acts.shot) this.event({ k: "shot", id: this.id, x: b.x, z: b.z, a: b.turret });
+    if (acts.shot) {
+      mark("arena:shot");
+      this.event({ k: "shot", id: this.id, x: b.x, z: b.z, a: b.turret });
+      const team = this.room!.mode === "teams" ? (this.people.get(this.id)?.team ?? 0) : -1;
+      for (const e of this.predictor.shots.fire(this.predictor.world, b, { id: this.id, team }, i.dist, this.predictor.lag)) this.event(e);
+    }
     if (acts.dash) this.event({ k: "dash", id: this.id, x: b.x, z: b.z });
     if (acts.super) this.event({ k: "super", id: this.id, x: b.x, z: b.z });
   }
@@ -383,7 +391,7 @@ class App {
     if (!s) return;
     const at = this.interp.renderTick(now);
     // Volta de aba em segundo plano: eventos velhos não viram uma explosão coletiva.
-    while (this.events.length && this.events[0][0] <= at) { const [k, e] = this.events.shift()!; if (at - k < TICK_RATE) this.event(e); }
+    while (this.events.length && this.events[0][0] <= at) { const [k, e] = this.events.shift()!; if (at - k < TICK_RATE && !this.predictor.shots.echo(e)) this.event(e); }
 
     const body = this.predictor.body;
     const teams = this.room!.mode === "teams";
@@ -406,7 +414,13 @@ class App {
         if (pad) cursor = this.arena.screen(fx + ax, 0.8, fz + az);
       }
     }
-    const view: ViewState = { mode: this.room!.mode, me: this.id, tanks, bullets: s.bullets, zones: s.zones, pods: s.pods, crates: s.crates, pickups: s.pickups };
+    const { shots, world } = this.predictor;
+    const foes = tanks.filter((t) => t.id !== this.id && t.flags & FLAG.alive && !(t.flags & FLAG.leap) && !(teams && t.team === this.people.get(this.id)?.team));
+    for (const e of shots.update(dt, world, foes)) this.event(e);
+    const bullets = shots.merge(s.bullets, this.id);
+    // Medido pelos testes: do disparo ao primeiro quadro com o projétil.
+    for (const b of bullets) if (b.owner === this.id && b.tag >> 4 > this.drawn) { this.drawn = b.tag >> 4; mark("arena:bullet"); }
+    const view: ViewState = { mode: this.room!.mode, me: this.id, tanks, bullets, zones: shots.mergeBlocks(s.zones, this.id), pods: s.pods, crates: s.crates, pickups: s.pickups };
     hide(this.arena.mapId, tanks, this.id);
     if (body) {
       if (body.charge >= 1 && !this.charged) this.sound.charged();
@@ -505,9 +519,10 @@ class App {
 
 /** O cliente já mostrou estes ao prever a própria ação. */
 const PREDICTED = new Set<SimEvent["k"]>(["shot", "dash", "super"]);
+const mark = (name: string) => { performance.clearMarks(name); performance.mark(name); };
 /** Eventos do próprio jogador não esperam o atraso da interpolação. */
 function urgent(e: SimEvent, me: number): boolean {
-  return "id" in e && e.id === me;
+  return ("id" in e && e.id === me) || (e.k === "hit" && e.by === me);
 }
 
 if (!document.createElement("canvas").getContext("webgl2")) {

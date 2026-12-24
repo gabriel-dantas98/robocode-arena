@@ -42,6 +42,8 @@ export type Body = {
   cold: boolean;
   overT: number; protT: number;
   shield: number; shieldT: number;
+  /** Disparos feitos; liga o projétil previsto no navegador ao do servidor. */
+  shotN: number;
 };
 export type Tank = Body & {
   id: number;
@@ -72,6 +74,8 @@ export type Bullet = {
   drill: boolean;
   /** Camadas soltas ao se abrir. */
   layers: number;
+  /** Disparo e posição na rajada (`shotN * 16 + k`); 0 quando não veio do ataque comum. */
+  tag: number;
 };
 /** Área que explode quando o tempo acaba. */
 export type Zone = {
@@ -216,7 +220,7 @@ export function addTank(s: State, o: { id: number; cls: ClassId; team?: number }
     id: o.id, cls: o.cls, team: s.mode === "teams" ? (o.team ?? 0) : -1,
     alive: false, x: 0, z: 0, vx: 0, vz: 0, body: 0, turret: 0,
     level: 1, xp: 0, minor: 0, patch: 0, ammo: 0, fireCd: 0, burst: 0, burstT: 0, dashT: 0, dashCd: 0, dashX: 0, dashZ: 0,
-    charge: 0, ownT: 0, hideT: 0, leapT: 0, cold: false, overT: 0, protT: 0, shield: 0, shieldT: 0,
+    charge: 0, ownT: 0, hideT: 0, leapT: 0, cold: false, overT: 0, protT: 0, shield: 0, shieldT: 0, shotN: 0,
     hp: 0, respawnT: 0, calmT: 0, revealT: 0, poison: null, score: 0, kills: 0, deaths: 0, assists: 0,
     dealt: 0, streak: 0, bestStreak: 0, shots: 0, hits: 0, hurtBy: [],
   };
@@ -379,6 +383,7 @@ export function controlTank(w: World, t: Body, i: Input): Acts {
     t.hideT = 0;
     acts.shot = true;
   }
+  if (acts.shot) t.shotN++;
   return acts;
 }
 
@@ -402,7 +407,7 @@ export function separate(
 const foe = (o: { owner: number; team: number }, t: { id: number; team: number }) =>
   t.id !== o.owner && (o.team < 0 || o.team !== t.team);
 
-function hitCrate(s: State, i: number, damage: number): void {
+function hitCrate(s: Field, i: number, damage: number): void {
   const c = s.crates[i];
   c.hp -= damage;
   if (c.hp > 0) return;
@@ -410,13 +415,15 @@ function hitCrate(s: State, i: number, damage: number): void {
   c.t = RULES.crateRespawn;
   s.events.push({ k: "crate", i });
 }
-function hitPod(s: State, p: Pod, damage: number): void {
+function hitPod(s: Field, p: Pod, damage: number): void {
   p.hp -= damage;
   if (p.hp <= 0) s.events.push({ k: "pod", x: p.x, z: p.z, up: false });
 }
 
+/** O que um projétil pode tocar. */
+export type Field = Pick<State, "events" | "crates" | "tanks" | "pods" | "over" | "tick" | "teamScore">;
 /** Move o projétil; devolve false quando ele deve sumir. */
-function advance(s: State, w: World, b: Bullet, dist: number): boolean {
+export function advance(s: Field, w: World, b: Bullet, dist: number): boolean {
   const speed = Math.hypot(b.vx, b.vz);
   const n = Math.max(1, Math.ceil(dist / 0.3));
   const h = dist / speed / n;
@@ -427,7 +434,7 @@ function advance(s: State, w: World, b: Bullet, dist: number): boolean {
       b.x += b.vx * h;
       b.z += b.vz * h;
       if (Math.abs(b.x) > w.map.hw || Math.abs(b.z) > w.map.hd) return false;
-    } else    for (const axis of ["x", "z"] as const) {
+    } else for (const axis of ["x", "z"] as const) {
       const v = axis === "x" ? "vx" : "vz";
       const old = b[axis];
       b[axis] += b[v] * h;
@@ -455,7 +462,7 @@ function advance(s: State, w: World, b: Bullet, dist: number): boolean {
       if ((t.x - b.x) ** 2 + (t.z - b.z) ** 2 >= rr * rr) continue;
       if (t.ownT > 0) {
         // Borrow Checker: o tiro muda de dono e volta.
-        Object.assign(b, { owner: t.id, team: t.team, vx: -b.vx, vz: -b.vz, life: Math.max(b.life, 0.6), skip: 0, seen: [] });
+        Object.assign(b, { owner: t.id, team: t.team, vx: -b.vx, vz: -b.vz, life: Math.max(b.life, 0.6), skip: 0, seen: [], tag: 0 });
         s.events.push({ k: "own", id: t.id, x: b.x, z: b.z });
         break;
       }
@@ -482,7 +489,7 @@ function advance(s: State, w: World, b: Bullet, dist: number): boolean {
 }
 
 type Hit = { a?: number; x?: number; z?: number; sup?: boolean; /** Dano contínuo não conta como acerto. */ tick?: boolean; /** Estilhaço de um disparo já contado. */ extra?: boolean };
-export function damage(s: State, t: Tank, amount: number, by: number, o: Hit = {}): void {
+export function damage(s: Field, t: Tank, amount: number, by: number, o: Hit = {}): void {
   if (!t.alive || t.protT > 0 || t.leapT > 0 || s.over) return;
   const absorbed = Math.min(t.shield, amount);
   const real = Math.min(t.hp, amount - absorbed) + absorbed;
@@ -522,7 +529,7 @@ export function damage(s: State, t: Tank, amount: number, by: number, o: Hit = {
 }
 
 /** Soma XP e sobe a versão. Como no semver, subir um número zera os da direita. */
-export function gain(s: State, t: Tank, xp: number, bump: "minor" | "patch"): void {
+export function gain(s: Field, t: Tank, xp: number, bump: "minor" | "patch"): void {
   t.xp += xp;
   if (bump === "minor") { t.minor++; t.patch = 0; } else t.patch++;
   while (t.level < MAX_LEVEL && t.xp >= LEVEL_XP[t.level - 1]) {
@@ -550,9 +557,9 @@ function blast(s: State, w: World, o: { owner: number; team: number; x: number; 
   return out;
 }
 
-const bullet = (s: State, t: { id: number; team: number }, x: number, z: number, a: number, speed: number, range: number, o: Partial<Bullet> & { damage: number }): Bullet => ({
+const bullet = (s: Pick<State, "nextId">, t: { id: number; team: number }, x: number, z: number, a: number, speed: number, range: number, o: Partial<Bullet> & { damage: number }): Bullet => ({
   id: s.nextId++, owner: t.id, team: t.team, kind: "shot", x, z, vx: Math.cos(a) * speed, vz: Math.sin(a) * speed,
-  life: range / speed, bounces: 0, sup: false, skip: 0, seen: [], drill: false, layers: 0, ...o,
+  life: range / speed, bounces: 0, sup: false, skip: 0, seen: [], drill: false, layers: 0, tag: 0, ...o,
 });
 /** Sai do centro até a boca do cano, para não atirar através de paredes finas. */
 function launch(s: State, w: World, b: Bullet, muzzle: number): void {
@@ -568,38 +575,50 @@ function open(s: State, b: Bullet, out: Bullet[]): void {
 }
 
 function fire(s: State, w: World, t: Tank, dist: number): void {
-  const c = CLASSES[t.cls], a = c.attack, evolved = t.level >= 3;
-  const dmg = a.damage * power(t) * (t.cold ? RULES.coldFactor : 1);
+  const dmg = CLASSES[t.cls].attack.damage * power(t) * (t.cold ? RULES.coldFactor : 1);
   t.revealT = Math.max(t.revealT, RULES.reveal);
   t.calmT = 0;
   if (!t.burst) t.cold = false;
   s.events.push({ k: "shot", id: t.id, x: t.x, z: t.z, a: t.turret });
   if (t.cls === "terraform") {
     t.shots++;
-    const d = Math.max(1.5, Math.min(a.range, dist)), { hw, hd } = w.map;
-    s.zones.push({
-      id: s.nextId++, owner: t.id, team: t.team, damage: dmg, sup: false,
-      x: Math.max(-hw, Math.min(hw, t.x + Math.cos(t.turret) * d)), z: Math.max(-hd, Math.min(hd, t.z + Math.sin(t.turret) * d)),
-      r: tier(RULES.blockRadius, t.level, 3), t: RULES.blockDelay, max: RULES.blockDelay,
-    });
+    s.zones.push({ id: s.nextId++, owner: t.id, team: t.team, damage: dmg, sup: false, ...blockAt(w, t, dist), t: RULES.blockDelay, max: RULES.blockDelay });
     return;
   }
+  const shots = volley(s, t, dmg);
+  t.shots += shots.length;
+  for (const b of shots) launch(s, w, b, muzzle(t));
+}
+/** Onde cai o bloco do Terraform. */
+export function blockAt(w: World, t: Body, dist: number) {
+  const d = Math.max(1.5, Math.min(CLASSES[t.cls].attack.range, dist)), { hw, hd } = w.map;
+  return {
+    x: Math.max(-hw, Math.min(hw, t.x + Math.cos(t.turret) * d)), z: Math.max(-hd, Math.min(hd, t.z + Math.sin(t.turret) * d)),
+    r: tier(RULES.blockRadius, t.level, 3),
+  };
+}
+export const muzzle = (t: Body) => CLASSES[t.cls].radius + 0.5;
+/** Projéteis de um disparo comum, ainda no centro do tanque. O navegador usa a mesma conta para prever. */
+export function volley(s: Pick<State, "nextId">, t: Body & { id: number; team: number }, dmg = 0): Bullet[] {
+  const a = CLASSES[t.cls].attack, evolved = t.level >= 3;
   const extra = !evolved ? 0 : t.cls === "rust" ? 2 : t.cls === "python" || t.cls === "kubernetes" || t.cls === "lambda" ? 1 : 0;
   const n = a.pellets + extra;
   const spread = t.cls === "python" ? 0.14 : a.spread;
-  t.shots += n;
+  const out: Bullet[] = [];
   for (let k = 0; k < n; k++) {
     const m = k - (n - 1) / 2, ang = t.turret + m * spread;
     // Go alterna os lados; Kubernetes atira em paralelo.
     const side = t.cls === "go" ? (t.burst % 2 ? 0.22 : -0.22) : m * a.lane;
     const x = t.x - Math.sin(t.turret) * side, z = t.z + Math.cos(t.turret) * side;
-    launch(s, w, bullet(s, t, x, z, ang, a.speed, a.range, {
+    out.push(bullet(s, t, x, z, ang, a.speed, a.range, {
+      tag: t.shotN * 16 + k,
       kind: t.cls === "python" ? "poison" : t.cls === "docker" ? "container" : t.cls === "otel" ? "span" : "shot",
       damage: dmg * (evolved && (t.cls === "prometheus" || t.cls === "otel") ? 1.15 : 1), drill: evolved && t.cls === "otel",
       bounces: a.bounces + (evolved && t.cls === "prometheus" ? 2 : 0),
       layers: t.cls === "docker" ? tier(RULES.layers, t.level, 3) : 0,
-    }), c.radius + 0.5);
+    }));
   }
+  return out;
 }
 
 /** Efeito do super fora do próprio tanque. O que é só do tanque fica em `controlTank`. */

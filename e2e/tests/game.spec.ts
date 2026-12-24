@@ -77,3 +77,37 @@ test("código inexistente explica o problema; menus funcionam só com o teclado"
   await page.keyboard.press("ArrowDown");
   await expect(page.getByRole("button", { name: "Criar sala" })).toBeFocused();
 });
+
+test("o próprio tiro aparece na hora, mesmo com 150 ms de rede", async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 400, height: 225 } });
+  await ctx.addInitScript(() => {
+    localStorage.setItem("arena.options", JSON.stringify({ quality: "low" }));
+    localStorage.setItem("arena.profile", JSON.stringify({ name: "Ana", color: "#2fe0c8", cls: "rust" }));
+    const seen: { shot: number[]; bullet: number[] } = { shot: [], bullet: [] };
+    Object.assign(window, { seen });
+    new PerformanceObserver((l) => {
+      for (const e of l.getEntries()) if (e.name === "arena:shot" || e.name === "arena:bullet") seen[e.name.slice(6) as "shot"].push(e.startTime);
+    }).observe({ entryTypes: ["mark"] });
+    // Atraso de 75 ms em cada sentido.
+    const Real = window.WebSocket;
+    window.WebSocket = class extends Real {
+      send(d: string) { setTimeout(() => this.readyState === 1 && super.send(d), 75); }
+      set onmessage(f: (e: MessageEvent) => void) { super.onmessage = (e) => setTimeout(() => f(e), 75); }
+    };
+  });
+  const page = await ctx.newPage();
+  await page.goto("/");
+  await expect(page.locator(".title")).toBeVisible();
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: "Jogo rápido" }).click();
+  await expect(page.locator("#hud")).toBeVisible();
+  await page.mouse.move(300, 60);
+  await page.mouse.down();
+  const seen = () => page.evaluate(() => (window as unknown as { seen: { shot: number[]; bullet: number[] } }).seen);
+  await expect.poll(async () => (await seen()).shot.length, { timeout: 60_000 }).toBeGreaterThan(5);
+  await page.mouse.up();
+  const s = await seen();
+  const waits = s.shot.map((t) => (s.bullet.find((b) => b >= t) ?? Infinity) - t).sort((a, b) => a - b);
+  console.log("do disparo ao projétil na tela (ms):", waits.map((w) => w.toFixed(1)).join(" "));
+  expect(waits[waits.length >> 1]).toBeLessThan(50);
+});

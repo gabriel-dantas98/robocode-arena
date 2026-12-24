@@ -4,7 +4,7 @@ import {
 } from "./content";
 import type { Body, BulletKind, Input, SimEvent, State, Tank } from "./sim";
 
-export const PROTOCOL = 4;
+export const PROTOCOL = 5;
 
 export type Profile = { name: string; color: string; cls: ClassId };
 export type RoomConfig = { mode: ModeId; fill: number; level: BotLevel; pub: boolean; map: MapChoice };
@@ -45,7 +45,7 @@ export type TankRow = [
 export type ScoreRow = [id: number, score: number, kills: number, deaths: number, assists: number, level: number, xp: number, minor: number, patch: number];
 export type SnapMsg = {
   t: "s"; k: number; a: number; r: number; o: 0 | 1; g: [number, number];
-  T: TankRow[]; B: [id: number, x: number, z: number, vx: number, vz: number, owner: number, kind: number][];
+  T: TankRow[]; B: [id: number, x: number, z: number, vx: number, vz: number, owner: number, kind: number, tag: number][];
   /** Áreas marcadas (`f` vai de 1 a 0) e pods. */
   Z: [id: number, x: number, z: number, r: number, f: number, owner: number][];
   U: [id: number, x: number, z: number, a: number, hp: number, owner: number][];
@@ -146,7 +146,7 @@ export function parseClient(raw: unknown): ClientMsg | null {
 
 const BODY_KEYS = [
   "cls", "level", "alive", "x", "z", "vx", "vz", "body", "turret", "ammo", "fireCd", "burst", "burstT",
-  "dashT", "dashCd", "dashX", "dashZ", "charge", "ownT", "hideT", "leapT", "cold", "overT", "protT", "shield", "shieldT",
+  "dashT", "dashCd", "dashX", "dashZ", "charge", "ownT", "hideT", "leapT", "cold", "overT", "protT", "shield", "shieldT", "shotN",
 ] as const satisfies readonly (keyof Body)[];
 const r5 = (v: number) => Math.round(v * 1e5) / 1e5;
 
@@ -189,7 +189,7 @@ export type SharedSnap = Omit<SnapMsg, "a" | "me" | "w" | "S" | "E">;
 export const encodeShared = (s: State): SharedSnap => ({
   t: "s", k: s.tick, r: Math.round(s.time * 10) / 10, o: s.overtime ? 1 : 0, g: s.teamScore,
   T: s.tanks.map(encodeTank),
-  B: s.bullets.map((b) => [b.id, q(b.x, 100), q(b.z, 100), q(b.vx, 10), q(b.vz, 10), b.owner, BULLET_KINDS.indexOf(b.kind)]),
+  B: s.bullets.map((b) => [b.id, q(b.x, 100), q(b.z, 100), q(b.vx, 10), q(b.vz, 10), b.owner, BULLET_KINDS.indexOf(b.kind), b.tag]),
   Z: s.zones.map((z) => [z.id, q(z.x, 100), q(z.z, 100), q(z.r, 100), q(Math.max(0, z.t / z.max), 100), z.owner]),
   U: s.pods.map((p) => [p.id, q(p.x, 100), q(p.z, 100), q(p.a, 1000), Math.ceil(p.hp), p.owner]),
   C: s.crates.map((c) => (c.hp > 0 ? 1 : 0)).join(""),
