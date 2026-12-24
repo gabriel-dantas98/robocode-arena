@@ -1,6 +1,7 @@
 /** Partida em primeira pessoa dentro de uma sala: entradas, bots, estados e resultado. */
 import type { BotLevel } from "../shared/content";
 import { FpsBot } from "../shared/fps/bots";
+import type { FpsMapId } from "../shared/fps/content";
 import { encodeFpsBody, encodeFpsScores, encodeFpsShared, type FpsSnap } from "../shared/fps/protocol";
 import { addPlayer, createFps, idleFps, removePlayer, stepFps, type FpsEvent, type FpsInput } from "../shared/fps/sim";
 import type { EndMsg, Profile, ResultRow } from "../shared/protocol";
@@ -48,7 +49,7 @@ export class FpsMatch {
   /** Eventos e placar já entregues, por jogador. */
   private out = new Map<number, { events: [number, FpsEvent][]; scores: string }>();
 
-  constructor(ids: number[], private readonly o: { seed: number; duration?: number; level: BotLevel; mode: "fps" | "gungame" }) {
+  constructor(ids: number[], private readonly o: { seed: number; duration?: number; level: BotLevel; mode: "fps" | "gungame"; map: FpsMapId }) {
     this.state = createFps(o);
     for (const id of ids) addPlayer(this.state, id);
     this.state.events = [];

@@ -50,7 +50,7 @@ O esconderijo é aplicado no navegador: o servidor envia a posição de todos, e
 
 ## FPS
 
-Primeira pessoa, todos contra todos, em um cluster Kubernetes de dois andares. Vence quem fizer 20 eliminações ou estiver na frente depois de 5 minutos.
+Primeira pessoa, todos contra todos, em três mapas. Vence quem fizer 20 eliminações ou estiver na frente depois de 5 minutos.
 
 | Ação | Teclado e mouse | Controle |
 |---|---|---|
@@ -72,6 +72,16 @@ Bases verdes lançam para o andar de cima. O botão direito aproxima a mira; na 
 
 Quem cai recebe um erro ligado à tecnologia que derrubou, como OOMKilled ou `panicked at unwrap()`. Cabeça é Kernel panic, e três quedas seguidas sem derrubar ninguém viram CrashLoopBackOff. Vale nos tanques também; a lista fica em `src/shared/errors.ts`.
 
+### Mapas
+
+| Mapa | Proposta |
+|---|---|
+| Cluster Kubernetes | Dois andares em volta do plano de controle |
+| AWS us-east-1 | Aberto, com ilhas em três alturas e pontes estreitas; bom para tiro de longe |
+| On-premise | Fechado, com teto, corredores de racks e uma passarela; bom para briga de perto |
+
+O jogo rápido sorteia o mapa, e a sala deixa escolher. As plantas ficam em `src/shared/fps/maps.ts` (a do cluster, em `content.ts`) e a aparência em `src/client/fps/themes.ts`.
+
 ### Armas
 
 | Arma | Estilo | Destaque |
@@ -90,7 +100,7 @@ Go e Terraform vêm com o robô; as outras ficam no mapa. Os números estão em 
 
 ### Gun Game
 
-No mesmo mapa, todos começam com a mesma arma e ganham a próxima a cada 2 eliminações: Go, Rust, Kubernetes, Docker, Prometheus, OpenTelemetry, Python, Lambda e, por fim, a marreta do Terraform. Vence quem completar as nove, com 18 eliminações. A munição não acaba e a versão do robô não dá vantagem. A ordem e a quantidade ficam em `LADDER` e `RUNG`, em `src/shared/fps/content.ts`; se mudar, ajuste a meta de `gungame` em `src/shared/content.ts`.
+Nos mesmos mapas, todos começam com a mesma arma e ganham a próxima a cada 2 eliminações: Go, Rust, Kubernetes, Docker, Prometheus, OpenTelemetry, Python, Lambda e, por fim, a marreta do Terraform. Vence quem completar as nove, com 18 eliminações. A munição não acaba e a versão do robô não dá vantagem. A ordem e a quantidade ficam em `LADDER` e `RUNG`, em `src/shared/fps/content.ts`; se mudar, ajuste a meta de `gungame` em `src/shared/content.ts`.
 
 ## Desenvolvimento do jogo
 

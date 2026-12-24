@@ -350,6 +350,7 @@ class App {
     }
     this.fpsGame.me = this.id;
     this.fpsGame.mode = this.room?.mode === "gungame" ? "gungame" : "fps";
+    if (this.room) this.fpsGame.map = this.room.stage;
     this.fpsGame.people = this.people;
     return this.fpsGame;
   }

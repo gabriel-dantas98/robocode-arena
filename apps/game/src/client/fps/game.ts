@@ -1,6 +1,6 @@
 /** Partida em primeira pessoa no navegador: junta controles, predição, cena, HUD e som. */
 import { DT, MODES, TICK_RATE } from "../../shared/content";
-import { CLUSTER, FPS_PERKS, LADDER, WEAPON_IDS, WEAPONS } from "../../shared/fps/content";
+import { FPS_PERKS, LADDER, WEAPON_IDS, WEAPONS, type FpsMapId } from "../../shared/fps/content";
 import { decodePlayer, FF, quantizeFps, type FpsSnap, type NetPlayer } from "../../shared/fps/protocol";
 import { ammoOf, fpsMaxHp, sees, strike, type FpsEvent } from "../../shared/fps/sim";
 import type { PublicMember } from "../../shared/protocol";
@@ -44,6 +44,7 @@ export class FpsGame {
     this.hud = new FpsHud(o.hud.root);
     o.controls.onWeapon = (w) => this.pick(w);
   }
+  set map(id: FpsMapId) { this.view.setMap(id); this.predictor.map = this.view.map; }
   options(o: Options) {
     this.opt = o;
     this.view.shakeScale = o.shake ? 1 : 0;
@@ -114,7 +115,7 @@ export class FpsGame {
       // Mesma conta e mesmo instante que o servidor vai conferir.
       const now = performance.now() / 1000, foes = (this.interp.sample(now)?.players ?? []).filter((t) => t.id !== this.me && t.flags & FF.alive);
       // Com atraso acima do que o servidor compensa, só vale a confirmação dele.
-      if (this.o.net.ping < 350) for (const [t, h] of strike(CLUSTER, shot, b.level, foes)) {
+      if (this.o.net.ping < 350) for (const [t, h] of strike(this.view.map, shot, b.level, foes)) {
         // Protegido, ou já derrubado por dano que o servidor ainda vai confirmar.
         const row = this.snap?.T.find((r) => r[0] === t.id);
         if (t.flags & FF.prot || (row && decodePlayer(row).hp <= this.guesses.pending(t.id, now))) continue;
@@ -169,7 +170,7 @@ export class FpsGame {
     return this.seen.flatMap((t) => {
       if (t.id === this.me || !(t.flags & FF.alive) || Math.hypot(t.x - p.x, t.z - p.z) > 45) return [];
       const q = this.view.screen(t.x, t.y + 2.15, t.z);
-      return q.ok && sees(CLUSTER, p, t) ? [{ id: t.id, name: this.people.get(t.id)?.name ?? "", version: this.o.hud.versionOf(t.id, t.level), hp: t.hp, level: t.level, x: q.x, y: q.y }] : [];
+      return q.ok && sees(this.view.map, p, t) ? [{ id: t.id, name: this.people.get(t.id)?.name ?? "", version: this.o.hud.versionOf(t.id, t.level), hp: t.hp, level: t.level, x: q.x, y: q.y }] : [];
     });
   }
   private steps(p: { x: number; z: number }, own: number) {
@@ -214,7 +215,7 @@ export class FpsGame {
       case "dash": s.dash(e.x, e.z); if (e.id !== me) v.puff(e.x, e.y, e.z, color(e.id)); break;
       case "pad": s.pad(e.x, e.z); v.puff(e.x, e.y, e.z, "#7dff8a", 2.2); break;
       case "pickup": {
-        const o = CLUSTER.pickups[e.i];
+        const o = this.view.map.pickups[e.i];
         s.pickup(o.x, o.z);
         // Quem está com a arma básica já sai usando a que pegou.
         if (e.id === me && o.kind !== "health" && this.want === 0) this.want = WEAPON_IDS.indexOf(o.kind);

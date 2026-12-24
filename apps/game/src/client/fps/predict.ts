@@ -1,6 +1,6 @@
 /** Predição do próprio jogador e interpolação dos outros no modo em primeira pessoa. */
 import { DT, TICK_RATE } from "../../shared/content";
-import { CLUSTER, FPS } from "../../shared/fps/content";
+import { CLUSTER, FPS, type FpsMap } from "../../shared/fps/content";
 import { decodeFpsBody, decodePlayer, FF, type FpsSnap, type NetPlayer } from "../../shared/fps/protocol";
 import { control, type FpsActs, type FpsBody, type FpsInput } from "../../shared/fps/sim";
 import { angleDiff } from "../../shared/sim";
@@ -9,6 +9,7 @@ import { angleDiff } from "../../shared/sim";
 export const FPS_DELAY = 0.067;
 
 export class FpsPredictor {
+  map: FpsMap = CLUSTER;
   body: FpsBody | null = null;
   /** Tamanho da última correção, para diagnóstico e testes. */
   correction = 0;
@@ -24,7 +25,7 @@ export class FpsPredictor {
     this.prev = { x: b.x, y: b.y, z: b.z };
     this.pending.push(i);
     if (this.pending.length > 180) this.pending.shift();
-    const acts = control(CLUSTER, b, i);
+    const acts = control(this.map, b, i);
     // Degraus: a câmera sobe aos poucos, sem trancos.
     if (b.ground && Math.abs(b.y - y) > 0.12 && Math.abs(b.y - y) <= FPS.step + 0.01) { this.off.y += y - b.y; this.prev.y = b.y; }
     return acts;
@@ -40,7 +41,7 @@ export class FpsPredictor {
       return;
     }
     this.pending = this.pending.filter((i) => i.seq > s.a);
-    for (const i of this.pending) control(CLUSTER, next, i);
+    for (const i of this.pending) control(this.map, next, i);
     const d = { x: old.x - next.x, y: old.y - next.y, z: old.z - next.z };
     this.correction = Math.hypot(d.x, d.y, d.z);
     if (this.correction > 4) { this.off = { x: 0, y: 0, z: 0 }; this.prev = { x: next.x, y: next.y, z: next.z }; return; }

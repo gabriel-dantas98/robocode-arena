@@ -1,6 +1,7 @@
 /** Simulação em primeira pessoa. O movimento e os tiros são os mesmos no navegador e no servidor. */
 import { DT, LEVEL_XP, MAX_LEVEL, MODES } from "../content";
-import { CLUSTER, FPS, LADDER, rungOf, WEAPON_IDS, WEAPONS, type FpsMap, type Solid } from "./content";
+import { FPS, LADDER, rungOf, WEAPON_IDS, WEAPONS, type FpsMap, type FpsMapId, type Solid } from "./content";
+import { FPS_MAPS } from "./maps";
 
 export type FpsInput = {
   seq: number;
@@ -45,12 +46,12 @@ export type FpsState = {
   players: FpsPlayer[]; /** Segundos até voltar; 0 é disponível. */ pickups: number[]; events: FpsEvent[]; rng: number;
 };
 
-export function createFps(o: { seed: number; duration?: number; goal?: number; mode?: "fps" | "gungame" }): FpsState {
-  const mode = MODES[o.mode ?? "fps"], guns = o.mode === "gungame";
+export function createFps(o: { seed: number; duration?: number; goal?: number; mode?: "fps" | "gungame"; map?: FpsMapId }): FpsState {
+  const map = FPS_MAPS[o.map ?? "cluster"], mode = MODES[o.mode ?? "fps"], guns = o.mode === "gungame";
   return {
     guns,
-    map: CLUSTER, tick: 0, time: o.duration ?? mode.duration, goal: o.goal ?? mode.goal, overtime: false, over: false, winner: -1,
-    players: [], pickups: CLUSTER.pickups.map((p) => (guns && p.kind !== "health" ? Infinity : 0)), events: [], rng: o.seed >>> 0,
+    map, tick: 0, time: o.duration ?? mode.duration, goal: o.goal ?? mode.goal, overtime: false, over: false, winner: -1,
+    players: [], pickups: map.pickups.map((p) => (guns && p.kind !== "health" ? Infinity : 0)), events: [], rng: o.seed >>> 0,
   };
 }
 const mix = (n: number) => {

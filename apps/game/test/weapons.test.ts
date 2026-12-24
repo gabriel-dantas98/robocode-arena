@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { DT } from "../src/shared/content";
 import { navOf } from "../src/shared/fps/bots";
 import { CLUSTER, FPS, WEAPON_IDS, WEAPONS, type WeaponId } from "../src/shared/fps/content";
+import { FPS_MAPS } from "../src/shared/fps/maps";
 import { addPlayer, createFps, idleFps, stepFps, strike, type FpsPlayer } from "../src/shared/fps/sim";
 
 const at = (p: FpsPlayer, x: number, y: number, z: number) => Object.assign(p, { x, y, z, vx: 0, vy: 0, vz: 0, protT: 0, ground: true, past: [], bornAt: 0 });
@@ -15,12 +16,11 @@ function hold(w: WeaponId, seconds: number) {
   return { shots, a };
 }
 
-test("toda arma com munição está no mapa, em um lugar aonde se chega", () => {
-  const nav = navOf(CLUSTER);
-  for (const w of WEAPON_IDS) {
-    const spots = CLUSTER.pickups.filter((p) => p.kind === w);
+test("toda arma com munição está em todos os mapas, em um lugar aonde se chega", () => {
+  for (const map of Object.values(FPS_MAPS)) for (const w of WEAPON_IDS) {
+    const nav = navOf(map), spots = map.pickups.filter((p) => p.kind === w);
     expect([w, spots.length > 0]).toEqual([w, WEAPONS[w].ammo > 0]);
-    for (const p of spots) for (const [x, y, z] of CLUSTER.spawns) {
+    for (const p of spots) for (const [x, y, z] of map.spawns) {
       const end = nav.path({ x, y, z }, p).at(-1);
       expect([w, !!end && Math.hypot(end.p.x - p.x, end.p.z - p.z) < 1.1 && Math.abs(end.p.y - p.y) < 1.2]).toEqual([w, true]);
     }

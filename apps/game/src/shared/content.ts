@@ -1,4 +1,5 @@
 /** Todo o balanceamento e conteúdo do jogo. Só dados. */
+import { FPS_MAP_IDS, type FpsMapId } from "./fps/content";
 export const TICK_RATE = 60;
 export const DT = 1 / TICK_RATE;
 export const MAX_TANKS = 12;
@@ -333,5 +334,7 @@ const LANDSCAPE: MapDef = {
 };
 export const MAPS: Record<MapId, MapDef> = { datacenter: DATACENTER, grafana: GRAFANA, cluster: CLUSTER, landscape: LANDSCAPE };
 export const MAP_IDS = Object.keys(MAPS) as MapId[];
-export type MapChoice = MapId | "random";
-export const isMapChoice = (v: unknown): v is MapChoice => v === "random" || (typeof v === "string" && Object.hasOwn(MAPS, v));
+export type MapChoice = MapId | FpsMapId | "random";
+/** Os mapas de cada modo; "cluster" existe nos dois, com desenhos diferentes. */
+export const mapsOf = (m: ModeId): readonly (MapId | FpsMapId)[] => (isFps(m) ? FPS_MAP_IDS : MAP_IDS);
+export const isMapChoice = (v: unknown): v is MapChoice => v === "random" || (typeof v === "string" && (Object.hasOwn(MAPS, v) || FPS_MAP_IDS.some((m) => m === v)));

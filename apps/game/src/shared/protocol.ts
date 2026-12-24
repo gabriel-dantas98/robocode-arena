@@ -1,4 +1,5 @@
 /** Formato das mensagens. Toda validação do que vem do cliente acontece aqui. */
+import type { FpsMapId } from "./fps/content";
 import {
   CLASS_IDS, COLORS, isClass, isLevel, isMapChoice, isMode, type BotLevel, type ClassId, type MapChoice, type MapId, type ModeId,
 } from "./content";
@@ -30,7 +31,7 @@ export type PublicMember = Profile & { id: number; team: number; ready: boolean;
 export type RoomMsg = RoomConfig & {
   t: "room"; code: string; phase: Phase; owner: number; members: PublicMember[];
   /** Mapa da partida atual, já sorteado. */
-  arena: MapId;
+  arena: MapId; /** Mapa da partida em primeira pessoa. */ stage: FpsMapId;
 };
 export type ResultRow = Profile & {
   id: number; team: number; bot: boolean; score: number; kills: number; deaths: number;

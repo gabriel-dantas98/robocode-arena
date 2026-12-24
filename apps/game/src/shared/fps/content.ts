@@ -45,12 +45,14 @@ export const FPS = {
 } as const;
 
 /** Caixa sólida, dos cantos mínimos aos máximos. */
-export type Solid = { x0: number; y0: number; z0: number; x1: number; y1: number; z1: number; mat: "wall" | "deck" | "step" | "rack" | "pod" | "rail" | "core" };
+export type Solid = { x0: number; y0: number; z0: number; x1: number; y1: number; z1: number; mat: "wall" | "deck" | "step" | "rack" | "pod" | "rail" | "core" | "roof" };
 export type Pad = { x: number; z: number; /** Onde cai quem anda na direção sugerida; usado pelos bots. */ to: [number, number, number] };
 export type FpsPickup = { x: number; y: number; z: number; kind: WeaponId | "health" };
-export type FpsMap = { name: string; hw: number; hd: number; solids: Solid[]; pads: Pad[]; pickups: FpsPickup[]; spawns: [number, number, number][]; labels: { text: string; x: number; y: number; z: number; turn: number }[] };
+export const FPS_MAP_IDS = ["cluster", "aws", "onprem"] as const;
+export type FpsMapId = (typeof FPS_MAP_IDS)[number];
+export type FpsMap = { id: FpsMapId; name: string; text: string; hw: number; hd: number; solids: Solid[]; pads: Pad[]; pickups: FpsPickup[]; spawns: [number, number, number][]; labels: { text: string; x: number; y: number; z: number; turn: number }[] };
 
-type B = [Solid["mat"], number, number, number, number, number, number];
+export type B = [Solid["mat"], number, number, number, number, number, number];
 const half: B[] = [
   // Bordas: metade norte e metade oeste; o giro de 180° completa.
   ["wall", -27, 0, -23, 27, 9, -22], ["wall", -27, 0, -23, -26, 9, 23],
@@ -72,13 +74,13 @@ const half: B[] = [
   // Plano de controle: pilares e coberturas no alto.
   ["wall", -7, 0, -6, -6, 3.5, -5], ["wall", 6, 0, -6, 7, 3.5, -5], ["pod", -5, 4, 2, -3, 5.1, 4], ["rail", -7, 4, -2, -6.7, 5, 1.7], ["rail", -7, 4, -6, 2.7, 5, -5.7],
 ];
-const solid = ([mat, x0, y0, z0, x1, y1, z1]: B): Solid => ({ mat, x0, y0, z0, x1, y1, z1 });
-const spin = (s: Solid): Solid => ({ ...s, x0: -s.x1, x1: -s.x0, z0: -s.z1, z1: -s.z0 });
-const both = <T,>(a: T[], f: (v: T) => T) => a.flatMap((v) => [v, f(v)]);
-const spin3 = ([x, y, z]: [number, number, number]): [number, number, number] => [-x, y, -z];
+export const solid = ([mat, x0, y0, z0, x1, y1, z1]: B): Solid => ({ mat, x0, y0, z0, x1, y1, z1 });
+export const spin = (s: Solid): Solid => ({ ...s, x0: -s.x1, x1: -s.x0, z0: -s.z1, z1: -s.z0 });
+export const both = <T,>(a: T[], f: (v: T) => T) => a.flatMap((v) => [v, f(v)]);
+export const spin3 = ([x, y, z]: [number, number, number]): [number, number, number] => [-x, y, -z];
 
 export const CLUSTER: FpsMap = {
-  name: "Cluster Kubernetes", hw: 26, hd: 22,
+  id: "cluster", name: "Cluster Kubernetes", text: "Dois andares em volta do plano de controle. Tem espaço para todo tipo de arma.", hw: 26, hd: 22,
   solids: [
     ...both(half.map(solid), spin),
     solid(["deck", -7, 3.5, -6, 7, 4, 6]), solid(["core", -2, 0, -2, 2, 3.5, 2]),

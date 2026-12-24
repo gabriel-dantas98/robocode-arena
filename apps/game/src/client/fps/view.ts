@@ -1,11 +1,13 @@
 /** Cena em primeira pessoa: câmera, arma na mão, robôs, traçados e efeitos. */
 import { AdditiveBlending, BoxGeometry, Color, DirectionalLight, DynamicDrawUsage, Fog, Group, HemisphereLight, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, PerspectiveCamera, Quaternion, Scene, Vector3 } from "three";
-import { CLUSTER, FPS, WEAPON_IDS, WEAPONS, type WeaponId } from "../../shared/fps/content";
+import { CLUSTER, FPS, WEAPON_IDS, WEAPONS, type FpsMapId, type WeaponId } from "../../shared/fps/content";
+import { FPS_MAPS } from "../../shared/fps/maps";
 import { FF, type NetPlayer } from "../../shared/fps/protocol";
 import { castBody, castWorld, raysOf, type FpsBody, type FpsEvent } from "../../shared/fps/sim";
 import type { Quality } from "../render/engine";
 import { Fx } from "../render/fx";
 import { buildArm, buildGun, buildRobot, SUPPORT, type Gun, type Robot } from "./models";
+import { FPS_THEMES } from "./themes";
 import { FpsWorld } from "./world";
 
 const TRACERS = 90, X = new Vector3(1, 0, 0), HIDDEN = new Matrix4().makeScale(0, 0, 0);
@@ -29,7 +31,8 @@ export class FpsView {
   /** Campo de visão vertical fora da mira. */
   fov = 74;
   private world = new FpsWorld(CLUSTER);
-  private sun = new DirectionalLight("#fff4e0", 2.7);
+  private sun = new DirectionalLight();
+  private hemi = new HemisphereLight();
   private robots = new Map<number, Entry>();
   private guns: Record<WeaponId, Gun>;
   private hand = new Group();
@@ -42,16 +45,12 @@ export class FpsView {
   private drop = 1; private shown: WeaponId = "go"; private trauma = 0; private flash = 0; private land = 0; private vy = 0;
 
   constructor() {
-    this.scene.background = new Color("#1a2c55");
-    this.scene.fog = new Fog("#a9c8ff", 45, 190);
-    this.scene.add(new HemisphereLight("#eaf2ff", "#8394b8", 2.3));
-    this.sun.position.set(-18, 34, 12);
     this.sun.castShadow = true;
     const s = this.sun.shadow;
     s.camera.left = -36; s.camera.right = 36; s.camera.top = 32; s.camera.bottom = -32; s.camera.far = 90;
     s.bias = -0.0006; s.normalBias = 0.04;
     this.camera.rotation.order = "YXZ";
-    this.scene.add(this.sun, this.sun.target, this.world.group, this.camera);
+    this.scene.add(this.hemi, this.sun, this.sun.target, this.world.group, this.camera);
     this.guns = Object.fromEntries(WEAPON_IDS.map((id) => [id, buildGun(id)])) as Record<WeaponId, Gun>;
     this.hand.scale.setScalar(HAND);
     for (const g of [...Object.values(this.guns), this.arm]) {
@@ -63,11 +62,28 @@ export class FpsView {
     this.muzzle.frustumCulled = false;
     this.hand.add(this.muzzle);
     this.camera.add(this.hand);
+    this.light();
     this.mesh = new InstancedMesh(new BoxGeometry(1, 1, 1), new MeshBasicMaterial({ transparent: true, opacity: 0.85, blending: AdditiveBlending, depthWrite: false, toneMapped: false }), TRACERS);
     this.mesh.instanceMatrix.setUsage(DynamicDrawUsage);
     this.mesh.frustumCulled = false;
     for (let i = 0; i < TRACERS; i++) { this.mesh.setMatrixAt(i, HIDDEN); this.mesh.setColorAt(i, col.set("#fff")); }
     this.scene.add(this.mesh);
+  }
+  get map() { return this.world.map; }
+  setMap(id: FpsMapId) {
+    if (id === this.map.id) return;
+    this.scene.remove(this.world.group);
+    this.world.dispose();
+    this.world = new FpsWorld(FPS_MAPS[id]);
+    this.scene.add(this.world.group);
+    this.light();
+  }
+  private light() {
+    const t = FPS_THEMES[this.map.id], [sun, power, x, y, z] = t.sun;
+    this.scene.background = new Color(t.ground);
+    this.scene.fog = new Fog(...t.fog);
+    this.hemi.color.set(t.hemi[0]); this.hemi.groundColor.set(t.hemi[1]); this.hemi.intensity = t.hemi[2];
+    this.sun.color.set(sun); this.sun.intensity = power; this.sun.position.set(x, y, z);
   }
   setQuality(quality: Quality) {
     this.fx.density = quality === "low" ? 0.4 : quality === "medium" ? 0.8 : 1;
@@ -198,14 +214,14 @@ export class FpsView {
       // Rastro do golpe: um arco de cima à direita até embaixo à esquerda.
       const point = (k: number) => { const a = e.yaw + (0.75 - k * 1.3), r = 1.7; return { x: e.x + Math.cos(a) * r, y: e.y + (own ? 1.75 : 1.6) - k * 0.95 + Math.sin(e.pitch) * r, z: e.z + Math.sin(a) * r }; };
       for (let k = 0; k < 7; k++) this.trace(point(k / 7), point((k + 1) / 7), "#4d1fa6", 0.05 + k * 0.022, 0.14 + k * 0.02);
-      const r = raysOf(e)[0], d = castWorld(CLUSTER, r, w.range);
+      const r = raysOf(e)[0], d = castWorld(this.map, r, w.range);
       if (d < w.range - 0.1) this.fx.burst({ x: r.x + r.dx * (d - 0.1), y: r.y + r.dy * (d - 0.1), z: r.z + r.dz * (d - 0.1), n: 14, color: w.accent, glow: 1.6, speed: 4, up: 3, size: 0.12, life: 0.4 });
       return null;
     }
     this.fx.flash(from.x, from.z, w.accent, (own ? 5 : 9) * w.kick * this.flashScale, 0.07, from.y);
     for (const [n, r] of raysOf(e).entries()) {
       const color = w.trails?.[n] ?? w.accent;
-      let dist = castWorld(CLUSTER, r, w.range), flesh = false;
+      let dist = castWorld(this.map, r, w.range), flesh = false;
       for (const f of foes) if (f.id !== e.id && f.flags & FF.alive) { const k = castBody(r, f); if (k < dist) { dist = k; flesh = true; } }
       const x = r.x + r.dx * dist, y = r.y + r.dy * dist, z = r.z + r.dz * dist;
       const trail = TRAIL[id];

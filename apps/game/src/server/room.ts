@@ -1,14 +1,14 @@
 /** Uma sala: jogadores, bots, fases e a partida em andamento. Não conhece HTTP nem WebSocket. */
 import { Bot } from "../shared/bots";
 import {
-  BOT_NAMES, CLASS_IDS, COLORS, DT, MAP_IDS, MAX_TANKS, isFps, type MapId,
+  BOT_NAMES, CLASS_IDS, COLORS, DT, MAX_TANKS, isFps, mapsOf, type MapId,
 } from "../shared/content";
 import {
   encodeBody, encodeScores, encodeShared,
   type ClientMsg, type EndMsg, type Phase, type Profile, type PublicMember, type ResultRow, type RoomConfig,
   type ServerMsg, type SharedSnap, type SnapMsg,
 } from "../shared/protocol";
-import { FPS } from "../shared/fps/content";
+import { FPS, type FpsMapId } from "../shared/fps/content";
 import { idleFps, type FpsInput } from "../shared/fps/sim";
 import { FpsMatch } from "./fps";
 import { addTank, createState, idleInput, removeTank, step, type Input, type SimEvent, type State, type Tank } from "../shared/sim";
@@ -39,6 +39,7 @@ export class Room {
   /** Partida em primeira pessoa, quando é esse o modo. */
   fps: FpsMatch | null = null;
   private arena: MapId = "datacenter";
+  private stage: FpsMapId | null = null;
   private stand = new Map<number, Bot>();
   private nextId = 1;
   private clock = 0;
@@ -180,7 +181,7 @@ export class Room {
       case "me": Object.assign(m, msg.me); break;
       case "team": if (!idle || this.cfg.mode !== "teams") return; m.team = msg.team; break;
       case "ready": m.ready = msg.on; break;
-      case "cfg": if (!boss || !idle || (isFps(msg.cfg.mode) && this.members.size > FPS.players)) return; Object.assign(this.cfg, msg.cfg); break;
+      case "cfg": if (!boss || !idle || (isFps(msg.cfg.mode) && this.members.size > FPS.players)) return; Object.assign(this.cfg, msg.cfg); if (this.cfg.map !== "random" && !mapsOf(this.cfg.mode).includes(this.cfg.map)) this.cfg.map = "random"; break;
       case "start": if (boss && idle) this.start(); return;
       case "abort": if (boss && (this.phase === "match" || this.phase === "countdown")) this.toLobby(); return;
       case "ping": m.conn?.send({ t: "pong", c: msg.c }); return;
@@ -193,15 +194,16 @@ export class Room {
     this.bots.clear();
     this.stand.clear();
     // O sorteio não repete o mapa anterior.
-    const pool = MAP_IDS.filter((m) => m !== this.arena);
-    this.arena = this.cfg.map === "random" ? pool[Math.floor(Math.random() * pool.length)] : this.cfg.map;
+    const first = isFps(this.cfg.mode), pool = mapsOf(this.cfg.mode).filter((m) => m !== (first ? this.stage : this.arena));
+    const map = this.cfg.map === "random" ? pool[Math.floor(Math.random() * pool.length)] : this.cfg.map;
+    if (first) this.stage = map as FpsMapId; else this.arena = map as MapId;
     this.state = null;
     this.fps = null;
     const seed = (Math.random() * 2 ** 32) >>> 0;
     const { mode } = this.cfg;
     if (mode === "fps" || mode === "gungame") {
       while (this.members.size + this.bots.size < this.target()) this.addBot(0);
-      this.fps = new FpsMatch([...this.members.keys(), ...this.bots.keys()], { seed, duration: this.opts.matchSeconds, level: this.cfg.level, mode });
+      this.fps = new FpsMatch([...this.members.keys(), ...this.bots.keys()], { seed, duration: this.opts.matchSeconds, level: this.cfg.level, mode, map: this.stage! });
       for (const m of this.members.values()) { m.fps = { queue: [], last: idleFps(), ack: 0 }; m.ready = false; }
     } else this.startTanks(seed);
     this.phase = "countdown";
@@ -363,7 +365,7 @@ export class Room {
       members.push({ id: m.id, name: m.name, color: m.color, cls: m.cls, team: m.team, ready: m.ready, bot: false, on: !!m.conn });
     for (const b of this.bots.values())
       members.push({ id: b.id, name: b.name, color: b.color, cls: b.cls, team: b.team, ready: true, bot: true, on: true });
-    this.broadcast({ t: "room", code: this.code, phase: this.phase, owner: this.owner, arena: this.arena, ...this.cfg, members });
+    this.broadcast({ t: "room", code: this.code, phase: this.phase, owner: this.owner, arena: this.arena, stage: this.stage ?? "cluster", ...this.cfg, members });
   }
 }
 

@@ -1,9 +1,10 @@
 /** Telas de menu. Cada função devolve um elemento; quem monta é o App. */
 import { LADDER, RUNG } from "../../shared/fps/content";
-import { BOT_LEVELS, CLASSES, CLASS_IDS, COLORS, MAPS, MAP_IDS, MAX_TANKS, MODES, TEAMS, isFps, perkOf, versionName, type BotLevel, type MapChoice, type ModeId } from "../../shared/content";
+import { BOT_LEVELS, CLASSES, CLASS_IDS, COLORS, MAPS, MAX_TANKS, MODES, TEAMS, isFps, mapsOf, perkOf, versionName, type BotLevel, type MapChoice, type MapId, type ModeId } from "../../shared/content";
 import type { EndMsg, Profile, PublicMember, RoomConfig, RoomMsg } from "../../shared/protocol";
 import type { Options } from "../store";
-import { CLUSTER, FPS } from "../../shared/fps/content";
+import { FPS, type FpsMapId } from "../../shared/fps/content";
+import { FPS_MAPS } from "../../shared/fps/maps";
 import { el } from "./dom";
 
 type Fn = () => void;
@@ -152,6 +153,7 @@ export function room(r: RoomMsg, me: number, a: RoomActions) {
       mine && mine.team !== i && btn(`Ir para ${t.name}`, () => a.team(i), { cls: "btn small" }))))
     : el("ul", { cls: "people" }, humans.map(person));
   const others = humans.filter((m) => m.id !== r.owner && m.on);
+  const about = (m: MapId | FpsMapId) => (fps ? FPS_MAPS[m as FpsMapId] : MAPS[m as MapId]);
   return el("section", { cls: "screen room" },
     el("header", {}, el("h2", {}, "Sala ", el("span", { cls: "roomcode", "data-testid": "code" }, r.code)), btn("Copiar link de convite", () => a.copy(link), { cls: "btn small" })),
     el("div", { cls: "cols" },
@@ -159,7 +161,7 @@ export function room(r: RoomMsg, me: number, a: RoomActions) {
         el("p", { cls: "note" }, bots ? `${bots} ${bots > 1 ? "bots completam" : "bot completa"} a partida.` : "Sem bots nesta partida.")),
       el("div", { cls: "cfg" }, el("h3", {}, boss ? "Partida" : "Partida (definida pelo dono)"),
         field("Modo", choice("Modo", r.mode, (Object.keys(MODES) as ModeId[]).map((v) => ({ v, label: MODES[v].name })), (mode) => a.cfg({ mode }), !boss), MODES[r.mode].text),
-        fps ? field("Mapa", el("p", { cls: "note" }, CLUSTER.name)) : field("Mapa", choice("Mapa", r.map, [{ v: "random" as MapChoice, label: "Sortear" }, ...MAP_IDS.map((v) => ({ v: v as MapChoice, label: MAPS[v].name }))], (map) => a.cfg({ map }), !boss), r.map === "random" ? "Um mapa diferente a cada partida." : MAPS[r.map].text),
+        field("Mapa", choice("Mapa", r.map, [{ v: "random" as MapChoice, label: "Sortear" }, ...mapsOf(r.mode).map((v) => ({ v: v as MapChoice, label: about(v).name }))], (map) => a.cfg({ map }), !boss), r.map === "random" ? "Um mapa diferente a cada partida." : about(r.map).text),
         field(fps ? "Total de jogadores" : "Total de tanques", choice("Total", Math.min(r.fill, seats), [0, 4, 6, 8, 10, 12].filter((v) => v <= seats).map((v) => ({ v, label: v ? String(v) : "Só pessoas" })), (fill) => a.cfg({ fill }), !boss)),
         field("Nível dos bots", choice("Nível", r.level, (Object.keys(BOT_LEVELS) as BotLevel[]).map((v) => ({ v, label: BOT_LEVELS[v].name })), (level) => a.cfg({ level }), !boss)),
         field("Jogo rápido", choice("Jogo rápido", r.pub ? 1 : 0, [{ v: 0, label: "Sala privada" }, { v: 1, label: "Sala aberta" }], (n) => a.cfg({ pub: !!n }), !boss), r.pub ? "Qualquer colega pode cair aqui pelo Jogo rápido." : "Só entra quem tem o link ou o código."))),

@@ -86,3 +86,24 @@ test("Gun Game: jogo rápido separado do FPS, arma imposta pelo servidor e resul
   expect(g.last("end")).toMatchObject({ mode: "gungame" });
   for (const c of [f, g, h]) c.ws.close();
 }, 15_000);
+
+test("sala escolhe o mapa do FPS; trocar de modo descarta um mapa que o outro não tem", async () => {
+  const a = await join1({ do: "create" });
+  a.send({ t: "cfg", cfg: { mode: "fps" } });
+  a.send({ t: "cfg", cfg: { map: "onprem" } });
+  await until(() => a.last("room").map === "onprem");
+  a.send({ t: "start" });
+  await until(() => a.last("f")?.me);
+  expect(a.last("room").stage).toBe("onprem");
+  expect(app.rooms.get(a.last("welcome").code)!.fps!.state.map.id).toBe("onprem");
+  a.send({ t: "abort" });
+  await until(() => a.last("room").phase === "lobby");
+  a.send({ t: "cfg", cfg: { mode: "ffa" } });
+  await until(() => a.last("room").mode === "ffa");
+  expect(a.last("room").map).toBe("random");
+  // Um mapa só do FPS não vale para tanques.
+  a.send({ t: "cfg", cfg: { map: "aws" } });
+  await Bun.sleep(150);
+  expect(a.last("room").map).toBe("random");
+  a.ws.close();
+}, 15_000);

@@ -3,44 +3,48 @@ import { FpsBot, navOf } from "../src/shared/fps/bots";
 import { CLUSTER, WEAPON_IDS, WEAPONS } from "../src/shared/fps/content";
 import { decodeFpsBody, decodeFpsInput, encodeFpsBody, encodeFpsInput, quantizeFps } from "../src/shared/fps/protocol";
 import { addPlayer, control, createFps, idleFps, pastOf, raysOf, stepFps, stuck, type FpsInput, type FpsPlayer } from "../src/shared/fps/sim";
+import { FPS_MAPS } from "../src/shared/fps/maps";
 import { parseClient } from "../src/shared/protocol";
 
 const put = (p: FpsPlayer, x: number, y: number, z: number, yaw = 0) => Object.assign(p, { x, y, z, yaw, vx: 0, vy: 0, vz: 0, protT: 0, ground: true, past: [], bornAt: 0 });
 
-test("mapa: nascer, power-ups e bases ficam livres e todos se alcançam", () => {
-  const nav = navOf(CLUSTER);
-  const points = [...CLUSTER.spawns.map(([x, y, z]) => ({ x, y, z })), ...CLUSTER.pickups, ...CLUSTER.pads.map((p) => ({ x: p.x, y: 0, z: p.z }))];
-  for (const p of points) expect([p, stuck(CLUSTER, p)]).toEqual([p, false]);
+for (const map of Object.values(FPS_MAPS)) {
+test(`${map.id}: nascer, power-ups e bases ficam livres e todos se alcançam`, () => {
+  const nav = navOf(map);
+  const points = [...map.spawns.map(([x, y, z]) => ({ x, y, z })), ...map.pickups, ...map.pads.map((p) => ({ x: p.x, y: 0, z: p.z }))];
+  for (const p of points) expect([p, stuck(map, p)]).toEqual([p, false]);
   for (const a of points) for (const b of points) if (a !== b && nav.near(a) !== nav.near(b)) expect([a, b, nav.path(a, b).length > 0]).toEqual([a, b, true]);
 });
 
-test("andar sem parar em qualquer direção nunca atravessa nem prende em parede", () => {
-  const s = createFps({ seed: 1 }), p = addPlayer(s, 1);
+test(`${map.id}: andar sem parar nunca atravessa nem prende em parede`, () => {
+  const s = createFps({ seed: 1, map: map.id }), p = addPlayer(s, 1);
   let yaw = 0, moved = 0;
   for (let k = 0; k < 60 * 240; k++) {
     if (k % 40 === 0) yaw = Math.sin(k * 12.9) * 3.1;
     const x = p.x, z = p.z;
-    control(CLUSTER, p, { ...idleFps(yaw), mf: 1, jump: k % 70 < 3, dash: k % 150 === 0 });
+    control(map, p, { ...idleFps(yaw), mf: 1, jump: k % 70 < 3, dash: k % 150 === 0 });
     moved += Math.hypot(p.x - x, p.z - z);
-    if (stuck(CLUSTER, p)) throw new Error(`preso em ${p.x} ${p.y} ${p.z} tick ${k}`);
+    if (stuck(map, p)) throw new Error(`preso em ${p.x} ${p.y} ${p.z} tick ${k}`);
     expect(p.y).toBeLessThan(9);
   }
   expect(moved).toBeGreaterThan(400);
 });
 
-test("escada sobe andando e o impulso leva ao andar de cima", () => {
-  const s = createFps({ seed: 1 }), p = addPlayer(s, 1);
+}
+
+test("escada sobe andando e o impulso leva ao andar de cima, em todos os mapas", () => {
+  const s = createFps({ seed: 1, map: "cluster" }), p = addPlayer(s, 1);
   put(p, -8, 0, -19.5, Math.PI);
   for (let k = 0; k < 70; k++) control(CLUSTER, p, { ...idleFps(Math.PI), mf: 1 });
   expect(p.y).toBeCloseTo(3, 1);
-  for (const pad of CLUSTER.pads) {
+  for (const map of Object.values(FPS_MAPS)) for (const pad of map.pads) {
     put(p, pad.x, 0, pad.z);
     const yaw = Math.atan2(pad.to[2] - pad.z, pad.to[0] - pad.x);
     for (let k = 0; k < 90; k++) {
       const left = (pad.to[0] - p.x) * Math.cos(yaw) + (pad.to[2] - p.z) * Math.sin(yaw), v = p.vx * Math.cos(yaw) + p.vz * Math.sin(yaw);
-      control(CLUSTER, p, { ...idleFps(yaw), mf: k > 12 ? Math.max(-1, Math.min(1, left - v * 0.3)) : 0 });
+      control(map, p, { ...idleFps(yaw), mf: k > 12 ? Math.max(-1, Math.min(1, left - v * 0.3)) : 0 });
     }
-    expect(p.y).toBeCloseTo(pad.to[1], 1);
+    expect([map.id, pad.x, +p.y.toFixed(1)]).toEqual([map.id, pad.x, pad.to[1]]);
   }
 });
 
