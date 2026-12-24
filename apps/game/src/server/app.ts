@@ -65,7 +65,7 @@ export function createApp(o: Options) {
         for (const r of rooms.values()) if (r.cfg.pub && !r.full && r.humans > (room?.humans ?? 0)) room = r;
       if (!room) {
         const solo = msg.do === "train";
-        room = create({ mode: "ffa", fill: solo ? 6 : 8, level: msg.level ?? "mid", pub: msg.do === "quick" });
+        room = create({ mode: "ffa", fill: solo ? 6 : 8, level: msg.level ?? "mid", pub: msg.do === "quick", map: "random" });
         fresh = msg.do !== "create";
       }
       if (!room) return conn.send({ t: "err", code: "limit" });

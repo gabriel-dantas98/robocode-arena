@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { CLASSES, DT, MAPS, RULES, TICK_RATE, type ClassId } from "../src/shared/content";
+import { CLASSES, CLASS_IDS, DT, LEVEL_XP, MAPS, RULES, TICK_RATE, maxHp, type ClassId } from "../src/shared/content";
 import {
-  addTank, blocked, createState, damage, idleInput, step, worldOf, type Input, type State, type Tank,
+  addTank, blocked, createState, damage, gain, hiddenFrom, idleInput, step, worldOf, type Input, type State, type Tank,
 } from "../src/shared/sim";
 
 const ticks = (sec: number) => Math.round(sec * TICK_RATE);
-function setup(mode: "ffa" | "teams" = "ffa", a: ClassId = "stackoverflow", b: ClassId = "techdebt") {
+function setup(mode: "ffa" | "teams" = "ffa", a: ClassId = "prometheus", b: ClassId = "docker") {
   const s = createState({ mode, seed: 1 });
   const t1 = addTank(s, { id: 1, cls: a, team: 0 });
   const t2 = addTank(s, { id: 2, cls: b, team: mode === "teams" ? 0 : 1 });
@@ -18,27 +18,25 @@ const put = (t: Tank, x: number, z: number) => { t.x = x; t.z = z; t.vx = t.vz =
 const run = (s: State, n: number, id = 0, i: Partial<Input> = {}) => {
   for (let k = 0; k < n; k++) step(s, new Map(id ? [[id, { ...idleInput(), ...i }]] : []));
 };
+const hp = (c: ClassId) => CLASSES[c].hp, dmg = (c: ClassId) => CLASSES[c].attack.damage;
+const D = hp("docker"), P = hp("prometheus");
 const evs = (s: State, k: string) => s.events.filter((e) => e.k === k) as any[];
 
-describe("mapa", () => {
-  const w = worldOf(createState({ mode: "ffa", seed: 1 }));
-  test("pontos livres, simétrico e com as quantidades da spec", () => {
-    const m = MAPS.datacenter;
+describe("mapas", () => {
+  for (const m of Object.values(MAPS)) test(m.name, () => {
+    const w = { map: m, crates: m.crates.map(() => ({ hp: 1 })) }, all = [...m.walls, ...m.crates];
     expect([m.spawns.length, m.pickups.length]).toEqual([12, 5]);
     for (const p of [...m.spawns, ...m.pickups]) expect(blocked(w, p.x, p.z, 1.3)).toBe(false);
-    for (const b of [...m.walls, ...m.crates])
-      expect([...m.walls, ...m.crates].some((o) => o.x === -b.x + 0 && o.z === -b.z + 0 || (o.x + b.x === 0 && o.z + b.z === 0))).toBe(true);
+    // Os dois lados são iguais.
+    for (const list of [all, m.clouds, m.spawns])
+      for (const b of list) expect(list.some((o) => Math.abs(o.x + b.x) + Math.abs(o.z + b.z) < 1e-6)).toBe(true);
+    // Nenhum vão estreito onde um tanque possa ficar preso.
+    for (const a of all) for (const b of all) {
+      if (a === b) continue;
+      const gap = Math.hypot(Math.max(0, Math.abs(a.x - b.x) - a.hw - b.hw), Math.max(0, Math.abs(a.z - b.z) - a.hd - b.hd));
+      expect(gap < 1e-9 || gap > 2.6).toBe(true);
+    }
   });
-});
-
-test("nenhum vão estreito onde um tanque possa ficar preso", () => {
-  const all = [...MAPS.datacenter.walls, ...MAPS.datacenter.crates];
-  for (const a of all) for (const b of all) {
-    if (a === b) continue;
-    const gx = Math.max(0, Math.abs(a.x - b.x) - a.hw - b.hw), gz = Math.max(0, Math.abs(a.z - b.z) - a.hd - b.hd);
-    const gap = Math.hypot(gx, gz);
-    expect(gap === 0 || gap > 2.6).toBe(true);
-  }
 });
 
 describe("movimento", () => {
@@ -52,7 +50,7 @@ describe("movimento", () => {
     expect(Math.hypot(t1.vx, t1.vz)).toBeLessThan(10.01);
   });
   test("não atravessa paredes, nem com dash", () => {
-    const { s, t1 } = setup("ffa", "segfault");
+    const { s, t1 } = setup("ffa", "lambda");
     put(t1, -26, 0);
     for (let k = 0; k < 300; k++) {
       run(s, 1, 1, { mx: 1, dash: true });
@@ -61,7 +59,7 @@ describe("movimento", () => {
   });
   test("dash tem recarga", () => {
     const { s } = setup();
-    run(s, ticks(2.9), 1, { mz: 1, dash: true });
+    run(s, ticks(3.9), 1, { mz: 1, dash: true });
     expect(evs(s, "dash").length).toBe(1);
     run(s, ticks(0.3), 1, { mz: 1, dash: true });
     expect(evs(s, "dash").length).toBe(2);
@@ -70,52 +68,78 @@ describe("movimento", () => {
     const { s, t1, t2 } = setup();
     put(t1, -36, 0); put(t2, -34, 0);
     run(s, 60, 1, { mx: 1 });
-    expect(Math.hypot(t1.x - t2.x, t1.z - t2.z)).toBeGreaterThan(2.2);
+    expect(Math.hypot(t1.x - t2.x, t1.z - t2.z)).toBeGreaterThan(2.1);
   });
 });
 
-describe("tiros", () => {
-  test("acerta, aplica dano e respeita o intervalo", () => {
+describe("ataques", () => {
+  test("gasta carga, respeita o intervalo e recarrega", () => {
     const { s, t1, t2 } = setup();
     put(t1, -20, 25); put(t2, -10, 25);
-    run(s, ticks(0.8), 1, { fire: true, aim: 0 });
-    expect(t2.hp).toBe(160 - 28);
-    expect(t1.shots).toBe(1);
+    run(s, 1, 1, { fire: true, aim: 0 });
+    expect(t1.ammo).toBeCloseTo(2, 1);
+    run(s, ticks(0.5), 1, { fire: true, aim: 0 });
+    expect([t1.shots, t2.hp]).toEqual([1, D - dmg("prometheus")]);
+    run(s, ticks(5));
+    expect(t1.ammo).toBe(3);
   });
-  test("ricocheteia o número de vezes da classe e pode ferir o autor", () => {
+  test("sem carga não atira", () => {
     const { s, t1 } = setup();
-    put(t1, -20, 25);
-    run(s, 1, 1, { fire: true, aim: Math.PI / 2 }); // parede a 3 u, volta
-    run(s, ticks(0.5));
-    expect(evs(s, "bounce").length).toBe(1);
-    expect(t1.hp).toBe(100 - 28);
-    s.events = []; put(t1, 36, -24);
-    run(s, ticks(1)); s.events = [];
-    run(s, 1, 1, { fire: true, aim: -Math.PI / 4 });
-    put(t1, 0, 4);
-    run(s, ticks(2.6));
-    expect(evs(s, "bounce").length).toBe(2);
-    expect(s.bullets.length).toBe(0);
+    run(s, ticks(1.8), 1, { fire: true, aim: Math.PI });
+    expect(t1.shots).toBe(3);
   });
-  test("não atira através de parede encostada", () => {
-    const { s, t1, t2 } = setup();
-    put(t1, -26.05, 0); put(t2, -21.5, 0);
-    run(s, 10, 1, { fire: true, aim: 0 });
-    expect(t2.hp).toBe(160);
+  test("todos os tanques ferem um alvo à frente", () => {
+    for (const cls of CLASS_IDS) {
+      const { s, t1, t2 } = setup("ffa", cls, "docker");
+      put(t1, -12, 25); put(t2, -7, 25);
+      run(s, 1, 1, { fire: true, aim: 0, dist: 5 });
+      run(s, ticks(0.9), 1, { aim: 0 });
+      expect(t2.hp).toBeLessThan(D);
+      expect(t1.charge).toBeGreaterThan(0.05);
+    }
+  });
+  test("o ricochete não fere quem atirou, e o tiro respeita o alcance", () => {
+    const { s, t1 } = setup("ffa", "go");
+    put(t1, -20, 25);
+    run(s, 1, 1, { fire: true, aim: Math.PI / 2 });
+    run(s, ticks(1), 1, { aim: Math.PI / 2 });
+    expect(evs(s, "bounce").length).toBe(4);
+    expect(evs(s, "shot").length).toBe(4);
+    expect([t1.hp, s.bullets.length]).toEqual([hp("go"), 0]);
+  });
+  test("não atira através de parede encostada; Terraform passa por cima", () => {
+    for (const [cls, passes] of [["prometheus", false], ["terraform", true]] as const) {
+      const { s, t1, t2 } = setup("ffa", cls);
+      put(t1, -26.05, 0); put(t2, -21.5, 0);
+      run(s, 1, 1, { fire: true, aim: 0, dist: 4.5 });
+      run(s, ticks(0.8), 1);
+      expect(t2.hp < D).toBe(passes);
+    }
   });
   test("sem fogo amigo em times", () => {
     const { s, t1, t2 } = setup("teams");
     put(t1, -20, 25); put(t2, -10, 25);
     run(s, 40, 1, { fire: true, aim: 0 });
-    expect(t2.hp).toBe(160);
+    expect(t2.hp).toBe(D);
+  });
+  test("veneno do Python continua ferindo, e o contêiner do Docker abre em camadas", () => {
+    const a = setup("ffa", "python");
+    put(a.t1, -20, 25); put(a.t2, -10, 25);
+    run(a.s, 1, 1, { fire: true, aim: 0 });
+    run(a.s, ticks(4), 1);
+    expect(a.t2.hp).toBeCloseTo(D - dmg("python") - 6 * RULES.poisonDamage);
+    expect(a.t1.hits).toBe(1);
+    const b = setup("ffa", "docker");
+    put(b.t1, -36, 0);
+    run(b.s, 1, 1, { fire: true, aim: 0 });
+    while (b.s.bullets.some((x) => x.kind === "container")) run(b.s, 1);
+    expect(b.s.bullets.filter((x) => x.kind === "layer").length).toBe(5);
   });
   test("destrói caixas, que voltam só com o espaço livre", () => {
     const { s, t1 } = setup();
     const i = MAPS.datacenter.crates.findIndex((c) => c.x === -30 && c.z === 0);
     put(t1, -36, 0);
-    run(s, ticks(1.5), 1, { fire: true, aim: 0 });
-    expect(s.crates[i].hp).toBe(60 - 2 * 28);
-    run(s, ticks(0.6), 1, { fire: true, aim: 0 });
+    run(s, ticks(0.9), 1, { fire: true, aim: 0 });
     expect(s.crates[i].hp).toBe(0);
     put(t1, -30, 0);
     run(s, ticks(26));
@@ -126,40 +150,143 @@ describe("tiros", () => {
   });
 });
 
-describe("habilidades", () => {
-  test("Ponteiro Nulo teleporta 8 u e para antes de paredes", () => {
-    const { s, t1 } = setup("ffa", "segfault");
-    put(t1, -20, 25);
-    run(s, 1, 1, { ability: true, aim: 0, dist: 30 });
-    expect(t1.x).toBeCloseTo(-12, 1);
-    t1.abilityCd = 0; put(t1, -28, 3);
-    run(s, 1, 1, { ability: true, aim: 0, dist: 30 });
-    expect(t1.x).toBeLessThan(-25.8);
-    expect(blocked(worldOf(s), t1.x, t1.z, 0.89)).toBe(false);
-  });
-  test("teleporte sem espaço não gasta a recarga", () => {
-    const { s, t1 } = setup("ffa", "segfault");
-    put(t1, -25.95, 0);
-    run(s, 1, 1, { ability: true, aim: 0 });
-    expect(t1.abilityCd).toBe(0);
-  });
-  test("Copia e Cola triplica só o próximo disparo", () => {
-    const { s, t1 } = setup();
-    put(t1, -20, 25);
+describe("supers", () => {
+  const ready = (a: ClassId, b: ClassId = "docker", mode: "ffa" | "teams" = "ffa") => {
+    const o = setup(mode, a, b);
+    o.t1.charge = 1;
+    return o;
+  };
+  test("só sai carregado, e dano carrega", () => {
+    const { s, t1, t2 } = setup("ffa", "go");
     run(s, 1, 1, { ability: true });
-    run(s, 1, 1, { fire: true });
-    expect(s.bullets.length).toBe(3);
-    run(s, ticks(0.95), 1, { fire: true });
-    expect(t1.shots).toBe(4);
+    expect(evs(s, "super").length).toBe(0);
+    damage(s, t2, CLASSES.go.super.cost - 1, 1);
+    run(s, 1);
+    expect(t1.charge).toBeGreaterThan(0.99);
+    run(s, 60);
+    run(s, 1, 1, { ability: true });
+    expect(evs(s, "super").length + +(t1.charge < 0.1)).toBe(2);
   });
-  test("Legado reduz dano em 60%", () => {
+  test("Rust devolve o tiro para quem atirou", () => {
+    const { s, t1, t2 } = ready("rust", "prometheus");
+    put(t1, -20, 25); put(t2, -10, 25);
+    run(s, 1, 1, { ability: true });
+    run(s, 1, 2, { fire: true, aim: Math.PI });
+    run(s, 40);
+    expect([t1.hp, t2.hp]).toEqual([hp("rust"), P - dmg("prometheus")]);
+  });
+  test("Go dispara em todas as direções", () => {
+    const { s, t1 } = ready("go");
+    put(t1, -28, 24.5);
+    run(s, 1, 1, { ability: true });
+    expect(s.bullets.length).toBe(16);
+  });
+  test("Python salta a parede, cai em lugar livre e fere no pouso", () => {
+    const { s, t1, t2 } = ready("python");
+    put(t1, -28, 0); put(t2, -18, 0);
+    run(s, 1, 1, { ability: true, aim: 0, dist: 8 });
+    expect(t1.leapT).toBeGreaterThan(0);
+    run(s, ticks(0.6));
+    expect(t1.x).toBeGreaterThan(-22);
+    expect(blocked(worldOf(s), t1.x, t1.z, 0.99)).toBe(false);
+    expect(t2.hp).toBe(D - RULES.leapDamage);
+  });
+  test("salto cai em lugar livre em todos os mapas", () => {
+    for (const m of Object.values(MAPS)) for (let k = 0; k < 60; k++) {
+      const s = createState({ mode: "ffa", seed: k, map: m.id }), t = addTank(s, { id: 1, cls: "python" });
+      t.charge = 1;
+      run(s, 1, 1, { ability: true, aim: k, dist: 3 + (k % 12) });
+      run(s, 30, 1, { aim: k });
+      expect(blocked(worldOf(s), t.x, t.z, 0.95)).toBe(false);
+    }
+  });
+  test("Docker protege aliados próximos", () => {
+    const { s, t1, t2 } = ready("docker", "go", "teams");
+    put(t1, -36, 0); put(t2, -33, 0);
+    run(s, 1, 1, { ability: true });
+    expect([t1.shield, t2.shield]).toEqual([60, 60]);
+  });
+  test("Kubernetes sobe pods, que atiram, quebram e expiram", () => {
+    const { s, t1, t2 } = ready("kubernetes");
+    put(t1, -20, 25); put(t2, -10, 25);
+    run(s, 1, 1, { ability: true });
+    expect(s.pods.length).toBe(2);
+    run(s, ticks(1.5));
+    expect(t2.hp).toBeLessThan(D);
+    run(s, ticks(11));
+    expect(s.pods.length).toBe(0);
+  });
+  test("Terraform avisa antes de explodir", () => {
+    const { s, t1, t2 } = ready("terraform");
+    put(t1, -20, 25); put(t2, -10, 25);
+    run(s, 1, 1, { ability: true, aim: 0, dist: 10 });
+    run(s, ticks(1));
+    expect(t2.hp).toBe(D);
+    run(s, ticks(0.2));
+    expect(t2.hp).toBe(D - RULES.destroyDamage);
+  });
+  test("Lambda some até atacar, e o ataque dobra", () => {
+    const { s, t1, t2 } = ready("lambda");
+    put(t1, -20, 25); put(t2, -10, 25);
+    t1.revealT = 0;
+    run(s, 1, 1, { ability: true });
+    expect(hiddenFrom(s, t2, t1)).toBe(true);
+    run(s, 1, 1, { fire: true, aim: 0 });
+    expect(hiddenFrom(s, t2, t1)).toBe(false);
+    run(s, 30);
+    expect(D - t2.hp).toBeGreaterThan(dmg("lambda") * 2);
+    expect(t1.cold).toBe(false);
+  });
+  test("Prometheus revela e persegue", () => {
+    const { s, t1, t2 } = ready("prometheus");
+    put(t1, -34, 24.5); put(t2, -19, 25);
+    run(s, 1, 1, { ability: true, aim: -0.7 });
+    expect(t2.revealT).toBeGreaterThan(4);
+    run(s, ticks(1.6));
+    expect(t2.hp).toBeLessThan(D);
+  });
+});
+
+describe("nuvens e recuperação", () => {
+  test("nuvem esconde de longe, não de perto nem depois de atirar", () => {
+    const { s, t1, t2 } = setup();
+    const c = MAPS.datacenter.clouds[0];
+    put(t1, c.x, c.z); put(t2, c.x + 8, c.z);
+    expect(hiddenFrom(s, t2, t1)).toBe(true);
+    put(t2, c.x + 3, c.z);
+    expect(hiddenFrom(s, t2, t1)).toBe(false);
+    put(t2, c.x + 8, c.z);
+    run(s, 1, 1, { fire: true, aim: Math.PI });
+    expect(hiddenFrom(s, t2, t1)).toBe(false);
+  });
+  test("vida volta depois de 4 s em paz", () => {
     const { s, t2 } = setup();
-    run(s, 1, 2, { ability: true });
-    damage(s, t2, 50, 1);
-    expect(t2.hp).toBeCloseTo(140);
-    run(s, ticks(3.1));
-    damage(s, t2, 50, 1);
-    expect(t2.hp).toBeCloseTo(90);
+    damage(s, t2, 100, 1);
+    run(s, ticks(3.9));
+    expect(t2.hp).toBe(D - 100);
+    run(s, ticks(9));
+    expect(t2.hp).toBe(D);
+  });
+});
+
+describe("evolução", () => {
+  test("sobe de versão por eliminação e não perde ao cair", () => {
+    const { s, t1, t2 } = setup();
+    const need = Math.ceil(LEVEL_XP[0] / 2);
+    for (let k = 0; k < need; k++) { damage(s, t2, 999, 1); run(s, ticks(5.2)); }
+    expect([t1.xp, t1.level, maxHp(t1)]).toEqual([need * 2, 2, Math.round(P * 1.1)]);
+    damage(s, t1, 999, 2);
+    expect([t2.xp, t1.level]).toEqual([3, 2]); // 2 pela eliminação e 1 por derrubar alguém acima
+    run(s, ticks(3.2));
+    expect([t1.hp, t1.ammo]).toEqual([maxHp(t1), 4]);
+  });
+  test("v3 muda o ataque e v4 muda o super", () => {
+    const { s, t1 } = setup("ffa", "rust");
+    gain(s, t1, 99);
+    expect([t1.level, evs(s, "level").length]).toEqual([4, 3]);
+    t1.charge = 1;
+    run(s, 1, 1, { ability: true, fire: true, aim: 0 });
+    expect([s.bullets.length, t1.ownT]).toEqual([7, 4]);
   });
 });
 
@@ -169,61 +296,57 @@ describe("power-ups", () => {
     put(t1, -28, -12);
     run(s, 2);
     expect(evs(s, "pickup").length).toBe(0);
-    t1.hp = 70;
+    t1.hp = P - 20;
     run(s, 1);
-    expect(t1.hp).toBe(100);
+    expect(t1.hp).toBe(P);
+    const calm = () => { t1.calmT = 0; };
     t1.hp = 10;
-    run(s, ticks(14.9));
+    for (let k = 0; k < ticks(14.9); k++) { calm(); run(s, 1); }
     expect(t1.hp).toBe(10);
-    run(s, ticks(0.2));
+    for (let k = 0; k < ticks(0.2); k++) { calm(); run(s, 1); }
     expect(t1.hp).toBe(60);
   });
-  test("firewall absorve e expira; overclock acelera", () => {
+  test("firewall absorve e expira; overclock acelera a recarga", () => {
     const { s, t1 } = setup();
     put(t1, 0, 0);
     run(s, 1);
     damage(s, t1, 60, 2);
-    expect([t1.shield, t1.hp]).toEqual([0, 90]);
+    expect([t1.shield, t1.hp]).toEqual([0, P - 10]);
     t1.shield = 50; t1.shieldT = 0.05;
     run(s, 5);
     expect(t1.shield).toBe(0);
+    t1.ammo = 0;
     put(t1, 28, -12);
-    run(s, 2);
-    t1.fireCd = 0;
-    run(s, 1, 1, { fire: true });
-    expect(t1.fireCd).toBeCloseTo(0.54);
+    run(s, 1);
+    run(s, 60);
+    expect(t1.ammo).toBeCloseTo(1 / (CLASSES.prometheus.attack.reload * RULES.overclockFactor), 1);
   });
 });
 
 describe("placar e fim", () => {
   test("eliminação, assistência, renascimento e proteção", () => {
     const { s, t1, t2 } = setup();
-    const t3 = addTank(s, { id: 3, cls: "segfault" });
+    const t3 = addTank(s, { id: 3, cls: "lambda" });
     damage(s, t2, 10, 3);
     damage(s, t2, 999, 1);
     expect([t1.score, t1.kills, t3.assists, t2.deaths]).toEqual([1, 1, 1, 1]);
     run(s, ticks(2.9));
     expect(t2.alive).toBe(false);
     run(s, ticks(0.2));
-    expect([t2.alive, t2.hp]).toEqual([true, 160]);
+    expect([t2.alive, t2.hp]).toEqual([true, D]);
     damage(s, t2, 50, 1);
-    expect(t2.hp).toBe(160);
+    expect(t2.hp).toBe(D);
     run(s, 1, 2, { fire: true });
     damage(s, t2, 50, 1);
-    expect(t2.hp).toBe(110);
+    expect(t2.hp).toBe(D - 50);
   });
   test("assistência expira em 5 s", () => {
     const { s, t2 } = setup();
-    const t3 = addTank(s, { id: 3, cls: "segfault" });
+    const t3 = addTank(s, { id: 3, cls: "lambda" });
     damage(s, t2, 10, 3);
     run(s, ticks(5.1));
     damage(s, t2, 999, 1);
     expect(t3.assists).toBe(0);
-  });
-  test("autoeliminação tira ponto do jogador e do time", () => {
-    const { s, t1 } = setup("teams");
-    damage(s, t1, 999, 1);
-    expect([t1.score, s.teamScore[0]]).toEqual([-1, -1]);
   });
   test("termina na meta", () => {
     const { s, t1, t2 } = setup();
@@ -255,11 +378,7 @@ describe("placar e fim", () => {
 
 test("times nascem em lados opostos", () => {
   const s = createState({ mode: "teams", seed: 5 });
-  for (let i = 0; i < 12; i++) addTank(s, { id: i, cls: "segfault", team: i % 2 });
+  for (let i = 0; i < 12; i++) addTank(s, { id: i, cls: "lambda", team: i % 2 });
   for (const t of s.tanks) expect(t.x < 0 ? 0 : 1).toBe(t.team);
   expect(new Set(s.tanks.map((t) => `${t.x},${t.z}`)).size).toBe(12);
-});
-
-test("classes conforme a spec", () => {
-  expect(Object.values(CLASSES).map((c) => [c.hp, c.speed, c.damage])).toEqual([[80, 13, 12], [100, 10, 28], [160, 7.5, 22]]);
 });

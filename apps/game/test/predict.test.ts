@@ -22,8 +22,8 @@ function channel<T>(rng: { rng: number }) {
 test("predição converge com 100 ms de ida e volta, variação e atrasos", () => {
   const rng = { rng: 42 };
   const s = createState({ mode: "ffa", seed: 3 });
-  const tank = addTank(s, { id: 1, cls: "segfault" });
-  addTank(s, { id: 2, cls: "techdebt" });
+  const tank = addTank(s, { id: 1, cls: "lambda" });
+  addTank(s, { id: 2, cls: "docker" });
   const member = { queue: [] as Input[], last: idleInput(), ack: 0 };
   const up = channel<Input[]>(rng), down = channel<SnapMsg>(rng);
   const p = new Predictor(), it = new Interpolator();

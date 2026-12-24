@@ -5,7 +5,7 @@ async function player(browser: Browser, name: string, path = "/"): Promise<{ pag
   const ctx = await browser.newContext({ viewport: { width: 960, height: 540 } });
   await ctx.addInitScript((n) => {
     localStorage.setItem("arena.options", JSON.stringify({ quality: "low" }));
-    if (n) localStorage.setItem("arena.profile", JSON.stringify({ name: n, color: "#2fe0c8", cls: "segfault" }));
+    if (n) localStorage.setItem("arena.profile", JSON.stringify({ name: n, color: "#2fe0c8", cls: "lambda" }));
   }, name);
   const page = await ctx.newPage();
   const errors: string[] = [];
@@ -59,10 +59,10 @@ test("primeira vez: escolhe nick e entra pelo jogo rápido", async ({ browser })
   await page.getByRole("button", { name: "Jogar" }).click();
   await expect(page.getByRole("alert")).toContainText("2 letras");
   await page.getByLabel("Nick").fill("Novata");
-  await page.getByRole("button", { name: "Tech Debt" }).click();
+  await page.getByRole("button", { name: "Docker" }).click();
   await page.getByRole("button", { name: "Jogar" }).click();
   await expect(page.locator("#hud")).toBeVisible();
-  await expect(page.locator(".vitals")).toContainText("Tech Debt");
+  await expect(page.locator(".vitals")).toContainText("Docker");
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Sair da partida" }).click();
   await expect(page.locator(".menu")).toBeVisible();

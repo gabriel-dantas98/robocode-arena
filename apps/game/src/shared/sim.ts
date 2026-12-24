@@ -3,8 +3,8 @@
  * O servidor roda `step`; o cliente reusa `controlTank` para prever o próprio tanque.
  */
 import {
-  CLASSES, DT, MAPS, MODES, RULES,
-  type Box, type ClassId, type MapDef, type ModeId, type PickupKind,
+  CLASSES, DT, LEVEL_XP, MAPS, MAX_LEVEL, MODES, RULES, maxAmmo, maxHp,
+  type Box, type ClassId, type MapDef, type MapId, type ModeId, type PickupKind,
 } from "./content";
 
 /** Ângulos: 0 aponta para +x, crescendo em direção a +z. */
@@ -25,40 +25,69 @@ export const idleInput = (aim = 0): Input =>
 /** Parte do tanque que o cliente consegue prever. */
 export type Body = {
   cls: ClassId;
+  level: number;
   alive: boolean;
   x: number; z: number; vx: number; vz: number;
   body: number; turret: number;
+  /** Cargas de munição; a parte fracionária é a recarga em andamento. */
+  ammo: number;
   fireCd: number;
+  burst: number; burstT: number;
   dashT: number; dashCd: number; dashX: number; dashZ: number;
-  abilityCd: number;
-  armorT: number; overT: number; protT: number;
+  /** Carga do super, de 0 a 1. */
+  charge: number;
+  /** Rust devolvendo tiros, Lambda invisível e Python no ar. */
+  ownT: number; hideT: number; leapT: number;
+  /** O próximo ataque sai com dano dobrado. */
+  cold: boolean;
+  overT: number; protT: number;
   shield: number; shieldT: number;
-  triple: boolean;
 };
 export type Tank = Body & {
   id: number;
   team: number;
   hp: number;
+  xp: number;
   respawnT: number;
+  /** Segundos desde a última ação de combate e tempo em que fica exposto. */
+  calmT: number; revealT: number;
+  poison: { by: number; t: number } | null;
   score: number; kills: number; deaths: number; assists: number;
   dealt: number; streak: number; bestStreak: number;
   shots: number; hits: number;
   hurtBy: { id: number; tick: number }[];
 };
+export type BulletKind = "shot" | "poison" | "container" | "layer" | "alert" | "pod";
 export type Bullet = {
-  id: number; owner: number; team: number; cls: ClassId;
+  id: number; owner: number; team: number; kind: BulletKind;
   x: number; z: number; vx: number; vz: number;
-  life: number; bounces: number; bounced: boolean;
+  life: number; bounces: number; damage: number;
+  /** Tiros de super não carregam outro super. */
+  sup: boolean;
+  /** Tanque que este projétil ignora. */
+  skip: number;
+  /** Camadas soltas ao se abrir. */
+  layers: number;
+};
+/** Área que explode quando o tempo acaba. */
+export type Zone = {
+  id: number; owner: number; team: number; x: number; z: number; r: number; t: number; max: number; damage: number; sup: boolean;
+};
+export type Pod = {
+  id: number; owner: number; team: number; x: number; z: number; a: number; hp: number; life: number; cd: number;
 };
 export type SimEvent =
-  | { k: "shot"; id: number; x: number; z: number; a: number; n: number }
+  | { k: "shot"; id: number; x: number; z: number; a: number }
   | { k: "bounce"; x: number; z: number }
   | { k: "puff"; x: number; z: number }
+  | { k: "own"; id: number; x: number; z: number }
   | { k: "hit"; id: number; by: number; x: number; z: number; a: number; d: number }
   | { k: "kill"; id: number; by: number; as: number[]; x: number; z: number }
   | { k: "dash"; id: number; x: number; z: number }
-  | { k: "tp"; id: number; x: number; z: number; x2: number; z2: number }
-  | { k: "ability"; id: number }
+  | { k: "super"; id: number; x: number; z: number }
+  | { k: "blast"; x: number; z: number; r: number; by: number }
+  | { k: "pod"; x: number; z: number; up: boolean }
+  | { k: "level"; id: number; level: number }
   | { k: "pickup"; id: number; i: number; kind: PickupKind }
   | { k: "crate"; i: number }
   | { k: "spawn"; id: number; x: number; z: number }
@@ -68,11 +97,13 @@ export type State = {
   tick: number;
   rng: number;
   mode: ModeId;
-  map: string;
+  map: MapId;
   goal: number;
   tanks: Tank[];
   bullets: Bullet[];
-  nextBullet: number;
+  zones: Zone[];
+  pods: Pod[];
+  nextId: number;
   crates: { hp: number; t: number }[];
   /** Segundos até o power-up voltar; 0 = disponível. */
   pickups: number[];
@@ -85,13 +116,13 @@ export type State = {
   events: SimEvent[];
 };
 export type World = { map: MapDef; crates: { hp: number }[] };
-export type Acts = { shots: number; dash: boolean; ability: boolean; tp: [number, number] | null };
+export type Acts = { shot: boolean; dash: boolean; super: boolean; land: boolean };
 
-export function createState(o: { mode: ModeId; seed: number; duration?: number; goal?: number; map?: string }): State {
+export function createState(o: { mode: ModeId; seed: number; duration?: number; goal?: number; map?: MapId }): State {
   const map = MAPS[o.map ?? "datacenter"];
   return {
     tick: 0, rng: o.seed >>> 0, mode: o.mode, map: map.id, goal: o.goal ?? MODES[o.mode].goal,
-    tanks: [], bullets: [], nextBullet: 1,
+    tanks: [], bullets: [], zones: [], pods: [], nextId: 1,
     crates: map.crates.map(() => ({ hp: RULES.crateHp, t: 0 })),
     pickups: map.pickups.map(() => 0),
     teamScore: [0, 0], time: o.duration ?? MODES[o.mode].duration,
@@ -161,15 +192,28 @@ export function collide(w: World, t: { x: number; z: number }, r: number): void 
   }
 }
 
+/** Quem está numa nuvem ou invisível só é visto de perto, ou por um instante depois de se expor. */
+export function concealed(
+  map: MapDef, t: { x: number; z: number }, st: { hide: boolean; reveal: boolean }, watchers: Iterable<{ x: number; z: number }>,
+): boolean {
+  if (st.reveal || !(st.hide || inCloud(map, t))) return false;
+  for (const w of watchers) if ((w.x - t.x) ** 2 + (w.z - t.z) ** 2 < RULES.sight ** 2) return false;
+  return true;
+}
+export const inCloud = (map: MapDef, t: { x: number; z: number }) =>
+  map.clouds.some((c) => (c.x - t.x) ** 2 + (c.z - t.z) ** 2 < c.r * c.r);
+export const hiddenFrom = (s: State, me: Tank, t: Tank): boolean =>
+  concealed(MAPS[s.map], t, { hide: t.hideT > 0, reveal: t.revealT > 0 }, s.tanks.filter((o) => o.alive && !enemies(me, o)));
+
 // ───────────────────────── tanques ─────────────────────────
 
 export function addTank(s: State, o: { id: number; cls: ClassId; team?: number }): Tank {
   const t: Tank = {
     id: o.id, cls: o.cls, team: s.mode === "teams" ? (o.team ?? 0) : -1,
     alive: false, x: 0, z: 0, vx: 0, vz: 0, body: 0, turret: 0,
-    fireCd: 0, dashT: 0, dashCd: 0, dashX: 0, dashZ: 0, abilityCd: 0,
-    armorT: 0, overT: 0, protT: 0, shield: 0, shieldT: 0, triple: false,
-    hp: 0, respawnT: 0, score: 0, kills: 0, deaths: 0, assists: 0,
+    level: 1, xp: 0, ammo: 0, fireCd: 0, burst: 0, burstT: 0, dashT: 0, dashCd: 0, dashX: 0, dashZ: 0,
+    charge: 0, ownT: 0, hideT: 0, leapT: 0, cold: false, overT: 0, protT: 0, shield: 0, shieldT: 0,
+    hp: 0, respawnT: 0, calmT: 0, revealT: 0, poison: null, score: 0, kills: 0, deaths: 0, assists: 0,
     dealt: 0, streak: 0, bestStreak: 0, shots: 0, hits: 0, hurtBy: [],
   };
   s.tanks.push(t);
@@ -178,7 +222,7 @@ export function addTank(s: State, o: { id: number; cls: ClassId; team?: number }
 }
 export function removeTank(s: State, id: number): void {
   s.tanks = s.tanks.filter((t) => t.id !== id);
-  s.bullets = s.bullets.filter((b) => b.owner !== id);
+  for (const k of ["bullets", "zones", "pods"] as const) s[k] = (s[k] as { owner: number }[]).filter((x) => x.owner !== id) as never;
 }
 
 function spawn(s: State, t: Tank): void {
@@ -198,38 +242,90 @@ function spawn(s: State, t: Tank): void {
     const score = near - crowd - side + random(s) * 0.5;
     if (score > bestD) { bestD = score; best = p; }
   }
-  const c = CLASSES[t.cls];
+  // Versão, XP e carga do super atravessam a queda.
   Object.assign(t, {
-    alive: true, x: best.x, z: best.z, vx: 0, vz: 0, hp: c.hp,
+    alive: true, x: best.x, z: best.z, vx: 0, vz: 0, hp: maxHp(t), ammo: maxAmmo(t.level),
     body: Math.atan2(-best.z, -best.x), turret: Math.atan2(-best.z, -best.x),
-    fireCd: 0, dashT: 0, dashCd: 0, abilityCd: 0, armorT: 0, overT: 0,
-    protT: RULES.protection, shield: 0, shieldT: 0, triple: false, respawnT: 0, hurtBy: [],
+    fireCd: 0, burst: 0, burstT: 0, dashT: 0, dashCd: 0, ownT: 0, hideT: 0, leapT: 0, cold: false, overT: 0,
+    protT: RULES.protection, shield: 0, shieldT: 0, respawnT: 0, calmT: 0, revealT: 0, poison: null, hurtBy: [],
   });
   s.events.push({ k: "spawn", id: t.id, x: t.x, z: t.z });
 }
 
 const cool = (v: number) => (v > DT * 1.001 ? v - DT : 0);
 
+/** Valor de uma melhoria que chega na versão `at`. */
+const tier = (v: readonly [number, number], level: number, at: number) => v[level >= at ? 1 : 0];
+
+/** Pouso mais distante do salto, até `reach`; 0 se não houver onde cair. */
+function landing(w: World, t: Body, aim: number, reach: number): number {
+  const r = CLASSES[t.cls].radius + 0.1;
+  for (let d = Math.max(3, Math.min(RULES.leapRange, reach)); d >= 3; d -= 0.25)
+    if (!blocked(w, t.x + Math.cos(aim) * d, t.z + Math.sin(aim) * d, r)) return d;
+  return 0;
+}
+
 /** Avança um tick de controle de um tanque. Determinístico e sem efeitos fora de `t`. */
 export function controlTank(w: World, t: Body, i: Input): Acts {
-  const acts: Acts = { shots: 0, dash: false, ability: false, tp: null };
+  const acts: Acts = { shot: false, dash: false, super: false, land: false };
   if (!t.alive) return acts;
-  const c = CLASSES[t.cls];
+  const c = CLASSES[t.cls], a = c.attack;
   t.fireCd = cool(t.fireCd);
+  t.burstT = cool(t.burstT);
   t.dashCd = cool(t.dashCd);
-  t.abilityCd = cool(t.abilityCd);
-  t.armorT = cool(t.armorT);
+  t.ownT = cool(t.ownT);
+  t.hideT = cool(t.hideT);
   t.overT = cool(t.overT);
   t.protT = cool(t.protT);
   t.shieldT = cool(t.shieldT);
   if (t.shieldT <= 0) t.shield = 0;
+  t.ammo = Math.min(maxAmmo(t.level), t.ammo + DT / (a.reload * (t.overT > 0 ? RULES.overclockFactor : 1)));
+  t.charge = Math.min(1, t.charge + DT / RULES.passiveCharge);
   t.turret = i.aim;
+
+  if (t.leapT > 0) {
+    // No ar: passa por cima de tudo e não atira.
+    t.x += t.vx * DT;
+    t.z += t.vz * DT;
+    t.leapT = cool(t.leapT);
+    if (t.leapT <= 0) {
+      t.vx = t.vz = 0;
+      collide(w, t, c.radius);
+      acts.land = true;
+    }
+    return acts;
+  }
 
   let { mx, mz } = i;
   const len = Math.hypot(mx, mz);
   if (len > 1) { mx /= len; mz /= len; }
   const moving = len > 0.05;
 
+  if (i.ability && t.charge >= 1) {
+    if (t.cls === "python") {
+      const d = landing(w, t, i.aim, i.dist);
+      if (d) {
+        acts.super = true;
+        t.charge = 0;
+        t.protT = 0;
+        t.dashT = t.burst = 0;
+        t.leapT = RULES.leapTime;
+        // Número inteiro de ticks, para cair exatamente no ponto escolhido.
+        const time = Math.ceil(RULES.leapTime / DT - 0.001) * DT;
+        t.vx = (Math.cos(i.aim) * d) / time;
+        t.vz = (Math.sin(i.aim) * d) / time;
+        return acts;
+      }
+    } else {
+      acts.super = true;
+      t.charge = 0;
+      t.protT = 0;
+      if (t.cls === "rust") t.ownT = tier(RULES.ownTime, t.level, 4);
+      if (t.cls === "lambda") { t.hideT = tier(RULES.hideTime, t.level, 4); t.cold = true; }
+    }
+  }
+
+  const speed = c.speed * (t.hideT > 0 ? RULES.hideSpeed : 1);
   if (i.dash && t.dashCd <= 0 && t.dashT <= 0) {
     t.dashX = moving ? i.mx / len : Math.cos(i.aim);
     t.dashZ = moving ? i.mz / len : Math.sin(i.aim);
@@ -238,33 +334,13 @@ export function controlTank(w: World, t: Body, i: Input): Acts {
     acts.dash = true;
   }
   if (t.dashT > 0) {
-    t.vx = t.dashX * c.speed * RULES.dashSpeed;
-    t.vz = t.dashZ * c.speed * RULES.dashSpeed;
+    t.vx = t.dashX * speed * RULES.dashSpeed;
+    t.vz = t.dashZ * speed * RULES.dashSpeed;
     t.dashT = cool(t.dashT);
   } else {
     const k = Math.min(1, 12 * DT);
-    t.vx += (mx * c.speed - t.vx) * k;
-    t.vz += (mz * c.speed - t.vz) * k;
-  }
-
-  if (i.ability && t.abilityCd <= 0) {
-    if (t.cls === "segfault") {
-      const reach = Math.max(1, Math.min(RULES.teleportRange, i.dist));
-      const cx = Math.cos(i.aim), cz = Math.sin(i.aim);
-      let d = 0;
-      while (d + 0.25 <= reach && !blocked(w, t.x + cx * (d + 0.25), t.z + cz * (d + 0.25), c.radius)) d += 0.25;
-      if (d >= 1) {
-        acts.tp = [t.x, t.z];
-        t.x += cx * d;
-        t.z += cz * d;
-        acts.ability = true;
-      }
-    } else {
-      acts.ability = true;
-      if (t.cls === "techdebt") t.armorT = RULES.armorTime;
-      else t.triple = true;
-    }
-    if (acts.ability) t.abilityCd = c.ability.cooldown;
+    t.vx += (mx * speed - t.vx) * k;
+    t.vz += (mz * speed - t.vz) * k;
   }
 
   const px = t.x, pz = t.z;
@@ -288,11 +364,16 @@ export function controlTank(w: World, t: Body, i: Input): Acts {
     t.body += Math.max(-9 * DT, Math.min(9 * DT, d));
   }
 
-  if (i.fire && t.fireCd <= 0) {
-    t.fireCd = c.fireInterval * (t.overT > 0 ? RULES.overclockFactor : 1);
-    acts.shots = t.triple ? 3 : 1;
-    t.triple = false;
+  if (t.burst > 0) {
+    if (t.burstT <= 0) { t.burst--; t.burstT = RULES.burstGap; acts.shot = true; }
+  } else if (i.fire && t.fireCd <= 0 && t.ammo >= 1) {
+    t.ammo -= 1;
+    t.fireCd = a.interval;
+    t.burst = a.burst - 1 + (t.cls === "go" && t.level >= 3 ? 2 : 0);
+    t.burstT = RULES.burstGap;
     t.protT = 0;
+    t.hideT = 0;
+    acts.shot = true;
   }
   return acts;
 }
@@ -314,6 +395,22 @@ export function separate(
 
 // ───────────────────────── projéteis e dano ─────────────────────────
 
+const foe = (o: { owner: number; team: number }, t: { id: number; team: number }) =>
+  t.id !== o.owner && (o.team < 0 || o.team !== t.team);
+
+function hitCrate(s: State, i: number, damage: number): void {
+  const c = s.crates[i];
+  c.hp -= damage;
+  if (c.hp > 0) return;
+  c.hp = 0;
+  c.t = RULES.crateRespawn;
+  s.events.push({ k: "crate", i });
+}
+function hitPod(s: State, p: Pod, damage: number): void {
+  p.hp -= damage;
+  if (p.hp <= 0) s.events.push({ k: "pod", x: p.x, z: p.z, up: false });
+}
+
 /** Move o projétil; devolve false quando ele deve sumir. */
 function advance(s: State, w: World, b: Bullet, dist: number): boolean {
   const speed = Math.hypot(b.vx, b.vz);
@@ -329,14 +426,8 @@ function advance(s: State, w: World, b: Bullet, dist: number): boolean {
       const crate = w.map.crates.findIndex((c, i) => w.crates[i].hp > 0 && hitsBox(c, b.x, b.z, r));
       b[axis] = old;
       if (crate >= 0) {
-        const c = s.crates[crate];
-        c.hp -= CLASSES[b.cls].damage;
         s.events.push({ k: "puff", x: b.x, z: b.z });
-        if (c.hp <= 0) {
-          c.hp = 0;
-          c.t = RULES.crateRespawn;
-          s.events.push({ k: "crate", i: crate });
-        }
+        hitCrate(s, crate, b.damage);
         return false;
       }
       if (b.bounces <= 0) {
@@ -344,36 +435,50 @@ function advance(s: State, w: World, b: Bullet, dist: number): boolean {
         return false;
       }
       b.bounces--;
-      b.bounced = true;
       b[v] = -b[v];
       s.events.push({ k: "bounce", x: b.x, z: b.z });
     }
     for (const t of s.tanks) {
-      if (!t.alive) continue;
-      if (t.id === b.owner ? !b.bounced : b.team >= 0 && t.team === b.team) continue;
+      if (!t.alive || t.leapT > 0 || t.id === b.skip || !foe(b, t)) continue;
       const rr = CLASSES[t.cls].radius + r;
-      if ((t.x - b.x) ** 2 + (t.z - b.z) ** 2 < rr * rr) {
-        damage(s, t, CLASSES[b.cls].damage, b.owner, Math.atan2(b.vz, b.vx), b.x, b.z);
-        return false;
+      if ((t.x - b.x) ** 2 + (t.z - b.z) ** 2 >= rr * rr) continue;
+      if (t.ownT > 0) {
+        // Borrow Checker: o tiro muda de dono e volta.
+        Object.assign(b, { owner: t.id, team: t.team, vx: -b.vx, vz: -b.vz, life: Math.max(b.life, 0.6), skip: 0 });
+        s.events.push({ k: "own", id: t.id, x: b.x, z: b.z });
+        break;
       }
+      damage(s, t, b.damage, b.owner, { a: Math.atan2(b.vz, b.vx), x: b.x, z: b.z, sup: b.sup });
+      if (b.kind === "poison" && t.alive && t.protT <= 0) t.poison = { by: b.owner, t: RULES.poisonTime };
+      b.skip = t.id;
+      return false;
+    }
+    for (const p of s.pods) {
+      if (p.hp <= 0 || b.owner === p.owner || (b.team >= 0 && b.team === p.team)) continue;
+      if ((p.x - b.x) ** 2 + (p.z - b.z) ** 2 >= (RULES.podRadius + r) ** 2) continue;
+      s.events.push({ k: "puff", x: b.x, z: b.z });
+      hitPod(s, p, b.damage);
+      return false;
     }
   }
   return true;
 }
 
-export function damage(s: State, t: Tank, amount: number, by: number, a = 0, x = t.x, z = t.z): void {
-  if (!t.alive || t.protT > 0 || s.over) return;
-  let d = t.armorT > 0 ? amount * RULES.armorFactor : amount;
-  const total = d;
-  const absorbed = Math.min(t.shield, d);
+type Hit = { a?: number; x?: number; z?: number; sup?: boolean; /** Dano contínuo não conta como acerto. */ tick?: boolean };
+export function damage(s: State, t: Tank, amount: number, by: number, o: Hit = {}): void {
+  if (!t.alive || t.protT > 0 || t.leapT > 0 || s.over) return;
+  const absorbed = Math.min(t.shield, amount);
+  const real = Math.min(t.hp, amount - absorbed) + absorbed;
   t.shield -= absorbed;
-  d -= absorbed;
-  t.hp -= d;
-  s.events.push({ k: "hit", id: t.id, by, x, z, a, d: Math.round(total) });
-  const attacker = s.tanks.find((o) => o.id === by);
-  if (attacker && attacker !== t) {
-    attacker.dealt += total;
-    attacker.hits++;
+  t.hp -= amount - absorbed;
+  t.calmT = 0;
+  if (!o.tick) t.revealT = Math.max(t.revealT, RULES.reveal);
+  s.events.push({ k: "hit", id: t.id, by, x: o.x ?? t.x, z: o.z ?? t.z, a: o.a ?? 0, d: Math.round(amount) });
+  const attacker = s.tanks.find((x) => x.id === by);
+  if (attacker) {
+    attacker.dealt += real;
+    if (!o.tick) attacker.hits++;
+    if (!o.sup) attacker.charge = Math.min(1, attacker.charge + real / CLASSES[attacker.cls].super.cost);
     t.hurtBy = t.hurtBy.filter((h) => h.id !== by);
     t.hurtBy.push({ id: by, tick: s.tick });
   }
@@ -382,24 +487,191 @@ export function damage(s: State, t: Tank, amount: number, by: number, a = 0, x =
   t.hp = 0;
   t.alive = false;
   t.vx = t.vz = 0;
+  t.poison = null;
   t.respawnT = RULES.respawn;
   t.deaths++;
   t.streak = 0;
   const since = s.tick - RULES.assistWindow / DT;
-  const as = t.hurtBy.filter((h) => h.id !== by && h.tick >= since && s.tanks.some((o) => o.id === h.id)).map((h) => h.id);
-  for (const o of s.tanks) if (as.includes(o.id)) o.assists++;
-  const point = (o: Tank, n: number) => {
-    o.score += n;
-    if (o.team >= 0) s.teamScore[o.team] += n;
-  };
-  if (attacker === t) point(t, -1);
-  else if (attacker) {
-    attacker.kills++;
-    attacker.streak++;
-    attacker.bestStreak = Math.max(attacker.bestStreak, attacker.streak);
-    point(attacker, 1);
-  }
+  const as = t.hurtBy.filter((h) => h.id !== by && h.tick >= since && s.tanks.some((x) => x.id === h.id)).map((h) => h.id);
   s.events.push({ k: "kill", id: t.id, by, as, x: t.x, z: t.z });
+  for (const x of s.tanks) if (as.includes(x.id)) { x.assists++; gain(s, x, RULES.xpAssist); }
+  if (!attacker) return;
+  attacker.kills++;
+  attacker.streak++;
+  attacker.bestStreak = Math.max(attacker.bestStreak, attacker.streak);
+  attacker.score++;
+  if (attacker.team >= 0) s.teamScore[attacker.team]++;
+  gain(s, attacker, RULES.xpKill + Math.max(0, t.level - attacker.level));
+}
+
+/** Soma XP e sobe de versão quando for o caso. */
+export function gain(s: State, t: Tank, xp: number): void {
+  t.xp += xp;
+  while (t.level < MAX_LEVEL && t.xp >= LEVEL_XP[t.level - 1]) {
+    const before = maxHp(t);
+    t.level++;
+    if (t.alive) t.hp = Math.min(maxHp(t), t.hp + maxHp(t) - before + RULES.levelHeal);
+    s.events.push({ k: "level", id: t.id, level: t.level });
+  }
+}
+
+const power = (t: Tank) => 1 + RULES.damagePerLevel * (t.level - 1);
+
+/** Fere tudo o que é inimigo dentro do círculo. Devolve os tanques atingidos. */
+function blast(s: State, w: World, o: { owner: number; team: number; x: number; z: number; r: number; damage: number; sup: boolean }): Tank[] {
+  s.events.push({ k: "blast", x: o.x, z: o.z, r: o.r, by: o.owner });
+  const out: Tank[] = [];
+  for (const t of s.tanks) {
+    if (!t.alive || !foe(o, t) || Math.hypot(t.x - o.x, t.z - o.z) > o.r + CLASSES[t.cls].radius * 0.6) continue;
+    damage(s, t, o.damage, o.owner, { a: Math.atan2(t.z - o.z, t.x - o.x), sup: o.sup });
+    if (t.alive) out.push(t);
+  }
+  for (const p of s.pods) if (p.owner !== o.owner && (o.team < 0 || o.team !== p.team) && Math.hypot(p.x - o.x, p.z - o.z) < o.r) hitPod(s, p, o.damage);
+  w.map.crates.forEach((c, i) => { if (s.crates[i].hp > 0 && hitsBox(c, o.x, o.z, o.r)) hitCrate(s, i, o.damage); });
+  return out;
+}
+
+const bullet = (s: State, t: { id: number; team: number }, x: number, z: number, a: number, speed: number, range: number, o: Partial<Bullet> & { damage: number }): Bullet => ({
+  id: s.nextId++, owner: t.id, team: t.team, kind: "shot", x, z, vx: Math.cos(a) * speed, vz: Math.sin(a) * speed,
+  life: range / speed, bounces: 0, sup: false, skip: 0, layers: 0, ...o,
+});
+/** Sai do centro até a boca do cano, para não atirar através de paredes finas. */
+function launch(s: State, w: World, b: Bullet, muzzle: number): void {
+  if (advance(s, w, b, muzzle)) s.bullets.push(b);
+  else open(s, b, s.bullets);
+}
+/** Contêiner que bateu solta as camadas. */
+function open(s: State, b: Bullet, out: Bullet[]): void {
+  for (let k = 0; k < b.layers; k++) {
+    out.push(bullet(s, { id: b.owner, team: b.team }, b.x, b.z, Math.atan2(b.vz, b.vx) + Math.PI + ((k + 0.5) / b.layers) * Math.PI * 2, 24, 5,
+      { kind: "layer", damage: RULES.layerDamage * (b.damage / CLASSES.docker.attack.damage), skip: b.skip }));
+  }
+}
+
+function fire(s: State, w: World, t: Tank, dist: number): void {
+  const c = CLASSES[t.cls], a = c.attack, evolved = t.level >= 3;
+  const dmg = a.damage * power(t) * (t.cold ? RULES.coldFactor : 1);
+  t.revealT = Math.max(t.revealT, RULES.reveal);
+  t.calmT = 0;
+  if (!t.burst) t.cold = false;
+  s.events.push({ k: "shot", id: t.id, x: t.x, z: t.z, a: t.turret });
+  if (t.cls === "terraform") {
+    t.shots++;
+    const d = Math.max(1.5, Math.min(a.range, dist)), { hw, hd } = w.map;
+    s.zones.push({
+      id: s.nextId++, owner: t.id, team: t.team, damage: dmg, sup: false,
+      x: Math.max(-hw, Math.min(hw, t.x + Math.cos(t.turret) * d)), z: Math.max(-hd, Math.min(hd, t.z + Math.sin(t.turret) * d)),
+      r: tier(RULES.blockRadius, t.level, 3), t: RULES.blockDelay, max: RULES.blockDelay,
+    });
+    return;
+  }
+  const extra = !evolved ? 0 : t.cls === "rust" ? 2 : t.cls === "python" || t.cls === "kubernetes" || t.cls === "lambda" ? 1 : 0;
+  const n = a.pellets + extra;
+  const spread = t.cls === "python" ? 0.14 : a.spread;
+  t.shots += n;
+  for (let k = 0; k < n; k++) {
+    const m = k - (n - 1) / 2, ang = t.turret + m * spread;
+    // Go alterna os lados; Kubernetes atira em paralelo.
+    const side = t.cls === "go" ? (t.burst % 2 ? 0.22 : -0.22) : m * a.lane;
+    const x = t.x - Math.sin(t.turret) * side, z = t.z + Math.cos(t.turret) * side;
+    launch(s, w, bullet(s, t, x, z, ang, a.speed, a.range, {
+      kind: t.cls === "python" ? "poison" : t.cls === "docker" ? "container" : "shot",
+      damage: dmg * (evolved && t.cls === "prometheus" ? 1.15 : 1),
+      bounces: a.bounces + (evolved && t.cls === "prometheus" ? 2 : 0),
+      layers: t.cls === "docker" ? tier(RULES.layers, t.level, 3) : 0,
+    }), c.radius + 0.5);
+  }
+}
+
+/** Efeito do super fora do próprio tanque. O que é só do tanque fica em `controlTank`. */
+function cast(s: State, w: World, t: Tank, i: Input): void {
+  s.events.push({ k: "super", id: t.id, x: t.x, z: t.z });
+  t.calmT = 0;
+  const k = power(t), lv = t.level, r = CLASSES[t.cls].radius;
+  if (t.cls !== "lambda") t.revealT = Math.max(t.revealT, RULES.reveal);
+  switch (t.cls) {
+    case "lambda": t.revealT = 0; break;
+    case "go": {
+      const n = tier(RULES.goroutines, lv, 4);
+      for (let j = 0; j < n; j++)
+        launch(s, w, bullet(s, t, t.x, t.z, t.turret + (j / n) * Math.PI * 2, 30, 26, { damage: RULES.goroutineDamage * k, bounces: 2, sup: true }), r + 0.4);
+      break;
+    }
+    case "docker":
+      for (const o of s.tanks) {
+        if (!o.alive || (o !== t && enemies(t, o)) || Math.hypot(o.x - t.x, o.z - t.z) > RULES.composeRange) continue;
+        o.shield = Math.max(o.shield, tier(RULES.composeShield, lv, 4));
+        o.shieldT = RULES.composeTime;
+      }
+      break;
+    case "kubernetes": {
+      s.pods = s.pods.filter((p) => p.owner !== t.id);
+      const n = tier(RULES.pods, lv, 4);
+      for (let j = 0; j < n; j++) {
+        const a = t.turret + (j - (n - 1) / 2) * 1.5;
+        let d = r + 1.4;
+        while (d > 0 && blocked(w, t.x + Math.cos(a) * d, t.z + Math.sin(a) * d, RULES.podRadius)) d -= 0.4;
+        d = Math.max(0, d);
+        const p: Pod = {
+          id: s.nextId++, owner: t.id, team: t.team, x: t.x + Math.cos(a) * d, z: t.z + Math.sin(a) * d, a: t.turret,
+          hp: RULES.podHp * k, life: RULES.podLife, cd: 0.4 + j * 0.15,
+        };
+        s.pods.push(p);
+        s.events.push({ k: "pod", x: p.x, z: p.z, up: true });
+      }
+      break;
+    }
+    case "terraform": {
+      const d = Math.min(CLASSES.terraform.attack.range, i.dist), { hw, hd } = w.map;
+      s.zones.push({
+        id: s.nextId++, owner: t.id, team: t.team, damage: RULES.destroyDamage * k, sup: true,
+        x: Math.max(-hw, Math.min(hw, t.x + Math.cos(i.aim) * d)), z: Math.max(-hd, Math.min(hd, t.z + Math.sin(i.aim) * d)),
+        r: tier(RULES.destroyRadius, lv, 4), t: RULES.destroyDelay, max: RULES.destroyDelay,
+      });
+      break;
+    }
+    case "prometheus": {
+      for (const o of s.tanks) if (o.alive && enemies(t, o)) o.revealT = Math.max(o.revealT, RULES.markTime);
+      const n = tier(RULES.alerts, lv, 4);
+      for (let j = 0; j < n; j++)
+        launch(s, w, bullet(s, t, t.x, t.z, t.turret + (j - (n - 1) / 2) * 0.32, RULES.alertSpeed, 42, { kind: "alert", damage: RULES.alertDamage * k, bounces: 3, sup: true }), r + 0.4);
+      break;
+    }
+  }
+}
+
+function nearestFoe(s: State, o: { owner: number; team: number; x: number; z: number }, reach: number, ok: (t: Tank) => boolean): Tank | null {
+  let best: Tank | null = null, bestD = reach;
+  for (const t of s.tanks) {
+    if (!t.alive || t.leapT > 0 || !foe(o, t)) continue;
+    const d = Math.hypot(t.x - o.x, t.z - o.z);
+    if (d < bestD && ok(t)) { best = t; bestD = d; }
+  }
+  return best;
+}
+/** Alertas curvam em direção ao inimigo visível mais próximo. */
+function steer(s: State, w: World, b: Bullet): void {
+  const t = nearestFoe(s, b, 30, (o) => clearLine(w, b.x, b.z, o.x, o.z));
+  if (!t) return;
+  const v = Math.hypot(b.vx, b.vz), a = Math.atan2(b.vz, b.vx), max = RULES.alertTurn * DT;
+  const n = a + Math.max(-max, Math.min(max, angleDiff(Math.atan2(t.z - b.z, t.x - b.x), a)));
+  b.vx = Math.cos(n) * v;
+  b.vz = Math.sin(n) * v;
+}
+function runPods(s: State, w: World): void {
+  for (const p of s.pods) {
+    p.life -= DT;
+    p.cd -= DT;
+    if (p.life <= 0) { p.hp = 0; continue; }
+    if (p.cd > 0) continue;
+    const owner = s.tanks.find((t) => t.id === p.owner)!;
+    const t = nearestFoe(s, p, RULES.podRange, (o) => !hiddenFrom(s, owner, o) && clearLine(w, p.x, p.z, o.x, o.z));
+    if (!t) { p.cd = 0.1; continue; }
+    p.a = Math.atan2(t.z - p.z, t.x - p.x);
+    p.cd = RULES.podInterval;
+    launch(s, w, bullet(s, owner, p.x, p.z, p.a, 34, RULES.podRange + 2, { kind: "pod", damage: RULES.podDamage * power(owner), sup: true }), 0.6);
+  }
+  s.pods = s.pods.filter((p) => p.hp > 0);
 }
 
 // ───────────────────────── tick ─────────────────────────
@@ -415,11 +687,31 @@ export function step(s: State, inputs: Map<number, Input>): void {
       if (t.respawnT <= 0) spawn(s, t);
       continue;
     }
-    const acts = controlTank(w, t, inputs.get(t.id) ?? idleInput(t.turret));
+    const i = inputs.get(t.id) ?? idleInput(t.turret);
+    const acts = controlTank(w, t, i);
+    t.revealT = cool(t.revealT);
+    t.calmT += DT;
+    if (t.calmT > RULES.calm) t.hp = Math.min(maxHp(t), t.hp + maxHp(t) * RULES.regen * DT);
     if (acts.dash) s.events.push({ k: "dash", id: t.id, x: t.x, z: t.z });
-    if (acts.tp) s.events.push({ k: "tp", id: t.id, x: acts.tp[0], z: acts.tp[1], x2: t.x, z2: t.z });
-    else if (acts.ability) s.events.push({ k: "ability", id: t.id });
-    if (acts.shots) fire(s, w, t, acts.shots);
+    if (acts.super) cast(s, w, t, i);
+    if (acts.land) {
+      const hit = blast(s, w, {
+        owner: t.id, team: t.team, x: t.x, z: t.z, r: tier(RULES.leapRadius, t.level, 4), damage: RULES.leapDamage * power(t), sup: true,
+      });
+      if (t.level >= 4) for (const o of hit) if (o.protT <= 0) o.poison = { by: t.id, t: RULES.poisonTime };
+    }
+    if (acts.shot) fire(s, w, t, i.dist);
+  }
+  for (const t of s.tanks) {
+    const p = t.poison;
+    if (!p || !t.alive) continue;
+    const before = Math.ceil(p.t / RULES.poisonTick - 0.001);
+    p.t -= DT;
+    if (Math.ceil(p.t / RULES.poisonTick - 0.001) < before) {
+      const by = s.tanks.find((o) => o.id === p.by);
+      damage(s, t, RULES.poisonDamage * (by ? power(by) : 1), p.by, { tick: true });
+    }
+    if (p.t <= 0) t.poison = null;
   }
 
   // Algumas passadas resolvem pilhas de tanques prensadas contra a parede.
@@ -428,7 +720,7 @@ export function step(s: State, inputs: Map<number, Input>): void {
     for (let i = 0; i < s.tanks.length; i++) {
       for (let j = i + 1; j < s.tanks.length; j++) {
         const a = s.tanks[i], b = s.tanks[j];
-        if (!a.alive || !b.alive || !separate(a, b, 0.5)) continue;
+        if (!a.alive || !b.alive || a.leapT > 0 || b.leapT > 0 || !separate(a, b, 0.5)) continue;
         touched = true;
         collide(w, a, CLASSES[a.cls].radius);
         collide(w, b, CLASSES[b.cls].radius);
@@ -437,21 +729,33 @@ export function step(s: State, inputs: Map<number, Input>): void {
     if (!touched) break;
   }
 
+  runPods(s, w);
+  const opened: Bullet[] = [];
   s.bullets = s.bullets.filter((b) => {
     b.life -= DT;
-    return b.life > 0 && advance(s, w, b, Math.hypot(b.vx, b.vz) * DT);
+    if (b.kind === "alert") steer(s, w, b);
+    if (b.life > 0 && advance(s, w, b, Math.hypot(b.vx, b.vz) * DT)) return true;
+    open(s, b, opened);
+    return false;
+  });
+  s.bullets.push(...opened);
+  s.zones = s.zones.filter((z) => {
+    z.t -= DT;
+    if (z.t > 0) return true;
+    blast(s, w, z);
+    return false;
   });
 
   w.map.pickups.forEach((p, i) => {
     if (s.pickups[i] > 0) { s.pickups[i] = cool(s.pickups[i]); return; }
     for (const t of s.tanks) {
       const c = CLASSES[t.cls];
-      if (!t.alive || Math.hypot(t.x - p.x, t.z - p.z) > c.radius + RULES.pickupRadius) continue;
+      if (!t.alive || t.leapT > 0 || Math.hypot(t.x - p.x, t.z - p.z) > c.radius + RULES.pickupRadius) continue;
       if (p.kind === "hotfix") {
-        if (t.hp >= c.hp) continue; // não desperdiça reparo com vida cheia
-        t.hp = Math.min(c.hp, t.hp + RULES.hotfix);
+        if (t.hp >= maxHp(t)) continue; // não desperdiça reparo com vida cheia
+        t.hp = Math.min(maxHp(t), t.hp + RULES.hotfix);
       } else if (p.kind === "overclock") t.overT = RULES.overclockTime;
-      else { t.shield = RULES.firewall; t.shieldT = RULES.firewallTime; }
+      else { t.shield = Math.max(t.shield, RULES.firewall); t.shieldT = RULES.firewallTime; }
       s.pickups[i] = RULES.pickupRespawn;
       s.events.push({ k: "pickup", id: t.id, i, kind: p.kind });
       break;
@@ -462,27 +766,13 @@ export function step(s: State, inputs: Map<number, Input>): void {
     if (c.hp > 0) return;
     c.t = cool(c.t);
     const box = w.map.crates[i];
-    if (c.t <= 0 && !s.tanks.some((t) => t.alive && hitsBox(box, t.x, t.z, CLASSES[t.cls].radius + 0.3))) c.hp = RULES.crateHp;
+    // Um tanque no ar também conta: o pouso dele já foi escolhido.
+    const busy = s.tanks.some((t) => t.alive && (t.leapT > 0 || hitsBox(box, t.x, t.z, CLASSES[t.cls].radius + 0.3)));
+    if (c.t <= 0 && !busy) c.hp = RULES.crateHp;
   });
 
   s.time = cool(s.time);
   checkEnd(s);
-}
-
-function fire(s: State, w: World, t: Tank, shots: number): void {
-  const c = CLASSES[t.cls];
-  t.shots += shots;
-  s.events.push({ k: "shot", id: t.id, x: t.x, z: t.z, a: t.turret, n: shots });
-  for (let k = 0; k < shots; k++) {
-    const a = t.turret + (k - (shots - 1) / 2) * RULES.tripleSpread;
-    const b: Bullet = {
-      id: s.nextBullet++, owner: t.id, team: t.team, cls: t.cls, x: t.x, z: t.z,
-      vx: Math.cos(a) * c.bulletSpeed, vz: Math.sin(a) * c.bulletSpeed,
-      life: RULES.bulletLife, bounces: c.bounces, bounced: false,
-    };
-    // Sai do centro até a boca do cano, para não atirar através de paredes finas.
-    if (advance(s, w, b, c.radius + 0.5)) s.bullets.push(b);
-  }
 }
 
 function checkEnd(s: State): void {

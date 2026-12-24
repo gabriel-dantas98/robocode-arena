@@ -1,12 +1,12 @@
 /** HUD da partida. Criado uma vez; só toca no DOM quando um valor muda. */
-import { CLASSES, MAPS, PICKUPS, RULES, TEAMS, type ModeId } from "../../shared/content";
+import { CLASSES, LEVEL_XP, MAPS, MAX_LEVEL, PICKUPS, RULES, TEAMS, maxAmmo, maxHp, perkOf, versionName, type MapId, type ModeId } from "../../shared/content";
 import { FLAG, type PublicMember, type ScoreRow } from "../../shared/protocol";
-import type { Body } from "../../shared/sim";
+import { inCloud, type Body } from "../../shared/sim";
 import type { ViewTank } from "../render/arena";
 import { el } from "./dom";
 
 export type HudFrame = {
-  mode: ModeId; me: number; time: number; overtime: boolean; teamScore: [number, number]; goal: number;
+  mode: ModeId; map: MapId; me: number; time: number; overtime: boolean; teamScore: [number, number]; goal: number;
   tanks: ViewTank[]; body: Body | null; hp: number; shield: number; respawn: number; pickups: string;
   ping: number; fps: number | null; pad: boolean;
   cursor: { x: number; y: number }; project: (x: number, y: number, z: number) => { x: number; y: number; ok: boolean };
@@ -19,7 +19,10 @@ export class Hud {
   private left = el("b"); private right = el("b"); private caption = el("small");
   private feed = el("ul", { cls: "feed" });
   private hpFill = el("i"); private shieldFill = el("em"); private hpText = el("b"); private cls = el("span");
-  private dash = this.skill("Dash"); private ability = this.skill("Habilidade");
+  private dash = this.skill("Dash"); private ability = this.skill("Super");
+  private ammo = el("div", { cls: "ammo", "aria-label": "Munição" });
+  private version = el("b", { cls: "version", "data-testid": "version" }); private xp = el("i");
+  private pops = el("div", { cls: "pops" });
   private map = el("canvas", { cls: "map", width: 240, height: 168 });
   private labels = el("div", { cls: "labels" });
   private tags = new Map<number, { root: HTMLElement; bar: HTMLElement; key: string }>();
@@ -40,8 +43,8 @@ export class Hud {
   constructor(readonly root: HTMLElement) {
     root.append(this.labels,
       el("div", { cls: "top" }, el("div", { cls: "score a" }, this.left), el("div", {}, this.timer, this.caption), el("div", { cls: "score b" }, this.right)),
-      this.feed, this.hurt, this.banner, this.death,
-      el("div", { cls: "vitals" }, this.cls, el("div", { cls: "hp" }, this.hpFill, this.shieldFill, this.hpText), this.buffs),
+      this.feed, this.hurt, this.banner, this.pops, this.death,
+      el("div", { cls: "vitals" }, el("div", { cls: "who" }, this.version, this.cls, el("div", { cls: "xp" }, this.xp)), el("div", { cls: "hp" }, this.hpFill, this.shieldFill, this.hpText), this.ammo, this.buffs),
       el("div", { cls: "skills" }, this.dash.root, this.ability.root),
       this.map, this.net, this.cursor, this.board);
   }
@@ -57,6 +60,7 @@ export class Hud {
     for (const t of this.tags.values()) t.root.remove();
     this.tags.clear();
     this.hurt.replaceChildren();
+    this.pops.replaceChildren();
     this.banner.className = "banner";
     this.scores = [];
     this.killer = "";
@@ -79,29 +83,48 @@ export class Hud {
 
     const b = f.body;
     if (b) {
-      const c = CLASSES[b.cls];
-      this.set("cls", b.cls, () => { this.cls.textContent = c.name; this.ability.label.textContent = c.ability.name; });
-      this.set("hp", f.hp, () => {
-        this.hpFill.style.width = `${(f.hp / c.hp) * 100}%`;
+      const c = CLASSES[b.cls], full = maxHp(b);
+      this.set("cls", b.cls, () => { this.cls.textContent = c.name; this.ability.label.textContent = c.super.name; this.root.style.setProperty("--accent", c.accent); });
+      this.set("hp", `${f.hp}/${full}`, () => {
+        this.hpFill.style.width = `${(f.hp / full) * 100}%`;
         this.hpText.textContent = String(f.hp);
-        this.hpFill.parentElement!.classList.toggle("low", f.hp < c.hp * 0.35);
+        this.hpFill.parentElement!.classList.toggle("low", f.hp < full * 0.35);
       });
-      this.set("sh", f.shield, () => { this.shieldFill.style.width = `${(f.shield / RULES.firewall) * 100}%`; });
+      this.set("sh", f.shield, () => { this.shieldFill.style.width = `${Math.min(1, f.shield / RULES.firewall) * 100}%`; });
+      const xp = this.scores.find((s) => s[0] === f.me)?.[6] ?? 0, from = b.level > 1 ? LEVEL_XP[b.level - 2] : 0, to = LEVEL_XP[b.level - 1];
+      this.set("xp", `${b.level}:${xp}`, () => {
+        this.version.textContent = versionName(b.level);
+        this.version.classList.toggle("max", b.level >= MAX_LEVEL);
+        this.xp.style.width = `${to ? Math.min(1, (xp - from) / (to - from)) * 100 : 100}%`;
+      });
+      const slots = maxAmmo(b.level);
+      this.set("slots", slots, () => this.ammo.replaceChildren(...Array.from({ length: slots }, () => el("i", {}, el("b")))));
+      this.set("ammo", Math.round(b.ammo * 25), () => [...this.ammo.children].forEach((x, i) => {
+        const k = Math.max(0, Math.min(1, b.ammo - i));
+        x.classList.toggle("full", k >= 1);
+        (x.firstElementChild as HTMLElement).style.width = `${k * 100}%`;
+      }));
       this.set("pad", f.pad, () => { this.dash.key.textContent = f.pad ? "A" : "Espaço"; this.ability.key.textContent = f.pad ? "LB" : "E"; });
-      for (const [k, s, cd, max] of [["d", this.dash, b.dashCd, RULES.dashCooldown], ["a", this.ability, b.abilityCd, c.ability.cooldown]] as const) {
-        const q = Math.ceil(cd * 10);
-        this.set(k, q, () => {
-          s.root.classList.toggle("ready", q <= 0);
-          s.root.style.setProperty("--p", String(1 - cd / max));
-          s.time.textContent = q > 0 ? String(Math.ceil(cd)) : "";
-        });
-      }
+      const dash = Math.ceil(b.dashCd * 10);
+      this.set("d", dash, () => {
+        this.dash.root.classList.toggle("ready", dash <= 0);
+        this.dash.root.style.setProperty("--p", String(1 - b.dashCd / RULES.dashCooldown));
+        this.dash.time.textContent = dash > 0 ? String(Math.ceil(b.dashCd)) : "";
+      });
+      const charge = Math.floor(b.charge * 100);
+      this.set("a", charge, () => {
+        this.ability.root.classList.toggle("ready", charge >= 100);
+        this.ability.root.classList.toggle("super", charge >= 100);
+        this.ability.root.style.setProperty("--p", String(b.charge));
+        this.ability.time.textContent = charge < 100 ? `${charge}%` : "";
+      });
       const on = [b.overT > 0 && ["Overclock", b.overT, PICKUPS.overclock.color], b.shield > 0 && ["Firewall", b.shieldT, PICKUPS.firewall.color],
-        b.armorT > 0 && ["Legado", b.armorT, "#ffb347"], b.triple && ["Tiro triplo", 0, "#f2f5f7"], b.protT > 0 && b.alive && ["Protegido", b.protT, "#f2f5f7"]]
+        b.ownT > 0 && ["Borrow Checker", b.ownT, "#ffb347"], b.hideT > 0 && ["Invisível", b.hideT, "#ff9d2e"], b.cold && ["Dano dobrado", 0, "#ff9d2e"],
+        b.alive && b.hideT <= 0 && inCloud(MAPS[f.map], b) && ["Na nuvem", 0, "#dcebfa"], b.protT > 0 && b.alive && ["Protegido", b.protT, "#f2f5f7"]]
         .filter(Boolean) as [string, number, string][];
       this.set("buffs", on.map((x) => x[0] + Math.ceil(x[1])).join(), () =>
         this.buffs.replaceChildren(...on.map(([n, t, col]) => el("span", { style: `--c:${col}` }, n, t > 0 && el("b", {}, Math.ceil(t))))));
-      const reload = b.fireCd > 0 && b.alive ? 1 - b.fireCd / c.fireInterval : 1;
+      const reload = b.alive && b.ammo < 1 ? b.ammo : 1;
       this.cursor.style.setProperty("--p", String(Math.max(0, reload)));
     }
     const dead = !!b && !b.alive;
@@ -120,41 +143,45 @@ export class Hud {
     const seen = new Set<number>();
     const team = f.tanks.find((t) => t.id === f.me)?.team ?? -1;
     for (const t of f.tanks) {
-      if (t.id === f.me || !(t.flags & FLAG.alive)) continue;
+      if (t.id === f.me || t.hidden || !(t.flags & FLAG.alive)) continue;
       const p = f.project(t.x, 2.6, t.z - 0.4);
       if (!p.ok) continue;
       seen.add(t.id);
       let tag = this.tags.get(t.id);
       if (!tag) {
         const bar = el("i");
-        tag = { root: el("div", { cls: "tag" }, el("span"), el("em", {}, bar)), bar, key: "" };
+        tag = { root: el("div", { cls: "tag" }, el("span", {}, el("b"), el("u")), el("em", {}, bar)), bar, key: "" };
         this.tags.set(t.id, tag);
         this.labels.append(tag.root);
       }
       tag.root.style.transform = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px)`;
-      const key = `${t.name}${t.hp}${t.cls}${t.team}`;
+      const key = `${t.name}${t.hp}${t.cls}${t.team}${t.level}`;
       if (tag.key !== key) {
         tag.key = key;
-        tag.root.firstElementChild!.textContent = t.name;
+        const [ver, name] = tag.root.firstElementChild!.children;
+        ver.textContent = t.level > 1 ? `v${t.level}` : "";
+        ver.className = t.level >= MAX_LEVEL ? "max" : "";
+        name.textContent = t.name;
         tag.root.className = `tag ${team >= 0 && t.team === team ? "ally" : ""}`;
-        tag.bar.style.width = `${(t.hp / CLASSES[t.cls].hp) * 100}%`;
+        tag.bar.style.width = `${Math.min(1, t.hp / maxHp(t)) * 100}%`;
       }
     }
     for (const [id, t] of this.tags) if (!seen.has(id)) { t.root.remove(); this.tags.delete(id); }
   }
   private drawMap(f: HudFrame) {
-    const g = this.map.getContext("2d")!, m = MAPS.datacenter, s = 3;
+    const g = this.map.getContext("2d")!, m = MAPS[f.map], s = 3;
     const X = (x: number) => (x + m.hw) * s, Z = (z: number) => (z + m.hd) * s;
     g.clearRect(0, 0, 240, 168);
-    g.fillStyle = "#5b6d7f";
-    for (const b of m.walls) g.fillRect(X(b.x - b.hw), Z(b.z - b.hd), b.hw * 2 * s, b.hd * 2 * s);
+    g.fillStyle = "#dcebfa40";
+    for (const c of m.clouds) { g.beginPath(); g.arc(X(c.x), Z(c.z), c.r * s, 0, 7); g.fill(); }
+    for (const b of m.walls) { g.fillStyle = b.tint ? `${b.tint}b0` : "#5b6d7f"; g.fillRect(X(b.x - b.hw), Z(b.z - b.hd), b.hw * 2 * s, b.hd * 2 * s); }
     m.pickups.forEach((p, i) => {
       if (f.pickups[i] === "0") return;
       g.fillStyle = PICKUPS[p.kind].color;
       g.fillRect(X(p.x) - 3, Z(p.z) - 3, 6, 6);
     });
     for (const t of f.tanks) {
-      if (!(t.flags & FLAG.alive)) continue;
+      if (t.hidden || !(t.flags & FLAG.alive)) continue;
       const x = X(t.x), z = Z(t.z);
       g.fillStyle = t.id === f.me ? "#ffffff" : f.mode === "teams" ? TEAMS[t.team].color : "#ff7a6b";
       g.beginPath();
@@ -172,19 +199,21 @@ export class Hud {
       const p = this.people.get(n);
       return el("b", { style: `color:${this.mode === "teams" && p ? TEAMS[p.team].color : (p?.color ?? "#fff")}` }, p?.name ?? "?");
     };
-    const li = id === by ? el("li", {}, name(id), " se eliminou") : el("li", { cls: by === me ? "mine" : id === me ? "lost" : "" }, name(by), " eliminou ", name(id));
+    const li = !this.people.has(by) ? el("li", {}, name(id), " caiu") : el("li", { cls: by === me ? "mine" : id === me ? "lost" : "" }, name(by), " eliminou ", name(id));
     this.feed.prepend(li);
     while (this.feed.children.length > 5) this.feed.lastElementChild!.remove();
     setTimeout(() => li.remove(), 6000);
-    if (id === me) this.killer = id === by ? "Você se eliminou" : `Eliminado por ${this.people.get(by)?.name ?? "?"}`;
+    if (id === me) this.killer = `Eliminado por ${this.people.get(by)?.name ?? "?"}`;
     if (by === me && id !== me) this.pop(`Eliminou ${this.people.get(id)?.name ?? "?"}`);
     else if (as.includes(me)) this.pop("Assistência");
   }
-  private pop(text: string) {
-    const p = el("p", { cls: "pop" }, text);
-    this.root.append(p);
-    setTimeout(() => p.remove(), 1500);
+  private pop(text: string, small = "", cls = "") {
+    const p = el("p", { cls: `pop ${cls}` }, text, small && el("small", {}, small));
+    this.pops.append(p);
+    while (this.pops.children.length > 3) this.pops.firstElementChild!.remove();
+    setTimeout(() => p.remove(), cls ? 3200 : 1500);
   }
+  levelUp(cls: Body["cls"], level: number) { this.pop(`${CLASSES[cls].name} ${versionName(level)}`, perkOf(cls, level), "up"); }
   damage(a: number) {
     const d = el("i", { style: `--a:${a + Math.PI}rad` });
     this.hurt.append(d);
@@ -203,10 +232,10 @@ export class Hud {
     if (!this.boardOn) return;
     const rows = [...this.scores].sort((a, b) => b[1] - a[1]);
     const table = (list: ScoreRow[], head: string, color?: string) => el("table", { cls: "scores" },
-      el("thead", {}, el("tr", {}, [head, "Pontos", "Elim.", "Mortes", "Assist."].map((h, i) => el("th", { scope: "col", style: !i && color ? `color:${color}` : undefined }, h)))),
+      el("thead", {}, el("tr", {}, [head, "Pontos", "Elim.", "Mortes", "Assist.", "Versão"].map((h, i) => el("th", { scope: "col", style: !i && color ? `color:${color}` : undefined }, h)))),
       el("tbody", {}, list.map((s) => {
         const p = this.people.get(s[0]);
-        return el("tr", {}, el("td", {}, el("i", { style: `background:${p?.color}` }), p?.name ?? "?", p?.bot && el("small", {}, " bot")), s.slice(1).map((v) => el("td", {}, v)));
+        return el("tr", {}, el("td", {}, el("i", { style: `background:${p?.color}` }), p?.name ?? "?", p?.bot && el("small", {}, " bot")), s.slice(1, 5).map((v) => el("td", {}, v)), el("td", {}, versionName(s[5])));
       })));
     this.board.replaceChildren(...(this.mode === "teams"
       ? TEAMS.map((t, i) => table(rows.filter((s) => this.people.get(s[0])?.team === i), `Time ${t.name}`, t.color)) : [table(rows, "Jogador")]));

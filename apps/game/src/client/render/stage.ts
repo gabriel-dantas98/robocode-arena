@@ -6,7 +6,7 @@ import {
 import type { ClassId } from "../../shared/content";
 import { buildTank, type TankModel } from "./models";
 
-export type StageTank = { cls: ClassId; color: string };
+export type StageTank = { cls: ClassId; color: string; level?: number };
 const SPOTS = [{ x: 0, z: 0, h: 1.3 }, { x: -3.7, z: 0.5, h: 0.8 }, { x: 3.7, z: 0.5, h: 0.45 }];
 
 export class Stage {
@@ -51,7 +51,7 @@ export class Stage {
     for (const p of this.plinths) { this.scene.remove(p); p.geometry.dispose(); }
     this.plinths = [];
     this.models = tanks.slice(0, podium ? 3 : 1).map((t, i) => {
-      const m = buildTank(t.cls, t.color), s = SPOTS[i], h = podium ? s.h : 0.22;
+      const m = buildTank(t.cls, t.color, t.level ?? 1), s = SPOTS[i], h = podium ? s.h : 0.22;
       const p = new Mesh(new CylinderGeometry(podium ? 1.6 : 1.9, podium ? 1.7 : 2.05, h, 8), new MeshStandardMaterial({ color: "#25313d", roughness: 0.5, metalness: 0.5, flatShading: true }));
       p.position.set(podium ? s.x : 0, h / 2, podium ? s.z : 0);
       p.castShadow = p.receiveShadow = true;

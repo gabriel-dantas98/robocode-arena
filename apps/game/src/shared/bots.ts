@@ -1,7 +1,7 @@
 /** IA dos bots: lê o estado, respeita linha de visão e devolve a mesma entrada de um jogador. */
-import { BOT_LEVELS, CLASSES, DT, MAPS, type BotLevel, type MapDef } from "./content";
+import { BOT_LEVELS, CLASSES, DT, MAPS, RULES, maxHp, type BotLevel, type MapDef, type MapId } from "./content";
 import {
-  angleDiff, blocked, clearLine, enemies, idleInput, random, worldOf, type Input, type State, type Tank, type World,
+  angleDiff, blocked, clearLine, enemies, hiddenFrom, idleInput, random, worldOf, type Input, type State, type Tank, type World,
 } from "./sim";
 
 type Pt = { x: number; z: number };
@@ -106,8 +106,8 @@ function heapPop(h: [number, number][]): [number, number] {
     i = m;
   }
 }
-const grids = new Map<string, NavGrid>();
-const gridFor = (id: string) => {
+const grids = new Map<MapId, NavGrid>();
+const gridFor = (id: MapId) => {
   let g = grids.get(id);
   if (!g) grids.set(id, (g = new NavGrid(MAPS[id])));
   return g;
@@ -136,6 +136,8 @@ export class Bot {
   private wasAlive = false;
   private dodge: Pt | null = null;
   private dodgeT = 0;
+  private zoneSeen = 0;
+  private zoneMissed = new Set<number>();
 
   constructor(readonly level: BotLevel, seed: number) {
     this.rng = { rng: seed >>> 0 };
@@ -153,7 +155,7 @@ export class Bot {
     }
     const w = worldOf(s);
     const lv = BOT_LEVELS[this.level];
-    const c = CLASSES[me.cls];
+    const c = CLASSES[me.cls], full = maxHp(me);
     const smart = this.level !== "intern", pro = this.level === "senior";
 
     // Alvo: o inimigo visível mais próximo, com preferência por manter o atual.
@@ -162,7 +164,7 @@ export class Bot {
       if (!t.alive || !enemies(me, t)) continue;
       const d = Math.hypot(t.x - me.x, t.z - me.z);
       const cost = d * (t.id === this.target ? 0.7 : 1) + (pro ? t.hp * 0.05 : 0) + (t.protT > 0 ? 15 : 0);
-      if (cost < best && d < 45 && clearLine(w, me.x, me.z, t.x, t.z)) { best = cost; foe = t; }
+      if (cost < best && d < 45 && clearLine(w, me.x, me.z, t.x, t.z) && !hiddenFrom(s, me, t)) { best = cost; foe = t; }
     }
     if (foe?.id !== this.target) { this.target = foe?.id ?? 0; this.seenFor = 0; this.seenT = 0; }
     if (foe) {
@@ -181,17 +183,18 @@ export class Bot {
     if (this.errT <= 0) { this.err = (this.rand(-1, 1) * lv.error * Math.PI) / 180; this.errT = this.rand(0.3, 0.7); }
     let want = this.aim;
     if (foe) {
-      const lead = smart ? dist / c.bulletSpeed + lv.reaction / 4 : 0;
+      const travel = c.attack.speed ? dist / c.attack.speed : RULES.blockDelay;
+      const lead = smart ? travel + lv.reaction / 4 : 0;
       want = Math.atan2(this.seen.z + this.seen.vz * lead - me.z, this.seen.x + this.seen.vx * lead - me.x) + this.err;
     } else if (this.path.length) want = Math.atan2(this.path[0].z - me.z, this.path[0].x - me.x);
     const turn = (pro ? 11 : smart ? 8 : 5) * DT;
     this.aim += Math.max(-turn, Math.min(turn, angleDiff(want, this.aim)));
     out.aim = this.aim;
-    out.dist = dist || 8;
-    out.fire = !!foe && this.seenFor > lv.reaction && Math.abs(angleDiff(want, this.aim)) < 0.15 && dist < c.bulletSpeed;
+    out.dist = (foe && smart && !c.attack.speed ? Math.hypot(this.seen.x + this.seen.vx * RULES.blockDelay - me.x, this.seen.z + this.seen.vz * RULES.blockDelay - me.z) : dist) || 8;
+    out.fire = !!foe && this.seenFor > lv.reaction && Math.abs(angleDiff(want, this.aim)) < 0.15 && dist < c.attack.range + 0.5;
 
     // Movimento
-    const hurt = me.hp < c.hp * 0.4;
+    const hurt = me.hp < full * 0.4;
     let mx = 0, mz = 0;
     const need = smart ? this.pickPickup(s, me, hurt, !!foe) : null;
     if (need) [mx, mz] = this.follow(s, me, need);
@@ -223,13 +226,29 @@ export class Bot {
       [mx, mz] = this.follow(s, me, this.goal);
     }
 
+    if (smart) {
+      // Sai da área marcada pelo Terraform, quando percebe a tempo.
+      for (const o of s.zones) if (o.id > this.zoneSeen) {
+        this.zoneSeen = o.id;
+        if (this.rand(0, 1) > (o.sup ? 0.9 : pro ? 0.6 : 0.22)) this.zoneMissed.add(o.id);
+      }
+      if (!s.zones.length) this.zoneMissed.clear();
+      const z = s.zones.find((o) => !this.zoneMissed.has(o.id) && (o.team < 0 ? o.owner !== me.id : o.team !== me.team) && o.max - o.t > lv.reaction
+        && Math.hypot(me.x - o.x, me.z - o.z) < o.r + c.radius);
+      if (z) {
+        const d = Math.hypot(me.x - z.x, me.z - z.z) || 1;
+        mx = (me.x - z.x) / d; mz = (me.z - z.z) / d;
+        if (blocked(w, me.x + mx * 1.5, me.z + mz * 1.5, c.radius)) [mx, mz] = [-mz, mx];
+        out.dash = pro && z.r > 4;
+      }
+    }
     if (pro) {
       const d = this.threat(s, me);
       if (d) { this.dodge = d; this.dodgeT = 0.18; }
       this.dodgeT -= DT;
       if (this.dodge && this.dodgeT > 0) {
         mx = this.dodge.x; mz = this.dodge.z;
-        out.dash = hurt && !!foe;
+        out.dash ||= hurt && !!foe;
       }
     }
     // Destrava: sem progresso por 0,8 s, troca de rumo.
@@ -246,24 +265,31 @@ export class Bot {
     }
     if (!pro && this.dodge && this.dodgeT > 0) { this.dodgeT -= DT; mx = this.dodge.x; mz = this.dodge.z; }
 
-    if (pro && foe && me.abilityCd <= 0) {
-      if (me.cls === "techdebt") out.ability = me.hp < c.hp * 0.75 && dist < 20;
-      else if (me.cls === "stackoverflow") out.ability = dist < 22;
-      else out.ability = !hurt && dist > 9 && dist < 18 && out.fire;
-    } else if (this.level === "mid" && foe && me.cls !== "segfault" && me.abilityCd <= 0) {
-      out.ability = this.rand(0, 1) < 0.004;
-    }
+    if (foe && me.charge >= 1 && this.rand(0, 1) < (pro ? 0.25 : smart ? 0.04 : 0.006)) out.ability = this.wantsSuper(s, me, dist, me.hp / full);
     const len = Math.hypot(mx, mz);
     if (len > 1) { mx /= len; mz /= len; }
     out.mx = mx; out.mz = mz;
     return out;
   }
 
+  private wantsSuper(s: State, me: Tank, dist: number, hp: number): boolean {
+    switch (me.cls) {
+      case "rust": return dist < 16 && hp < 0.85;
+      case "go": return dist < 9;
+      case "python": return dist > 4 && dist < RULES.leapRange && hp > 0.35;
+      case "docker": return hp < 0.75;
+      case "kubernetes": return dist < RULES.podRange + 2;
+      case "terraform": return dist < CLASSES.terraform.attack.range;
+      case "lambda": return dist > 7 || hp < 0.4;
+      case "prometheus": return dist < 30;
+    }
+  }
+
   private pickPickup(s: State, me: Tank, hurt: boolean, fighting: boolean): Pt | null {
     let best: Pt | null = null, bestD = hurt ? 45 : fighting ? 7 : 16;
     MAPS[s.map].pickups.forEach((p, i) => {
       if (s.pickups[i] > 0) return;
-      if (p.kind === "hotfix" ? me.hp > CLASSES[me.cls].hp - 30 : hurt) return;
+      if (p.kind === "hotfix" ? me.hp > maxHp(me) - 30 : hurt) return;
       const d = Math.hypot(p.x - me.x, p.z - me.z);
       if (d < bestD) { bestD = d; best = p; }
     });

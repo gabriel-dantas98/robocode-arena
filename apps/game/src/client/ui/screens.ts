@@ -1,5 +1,5 @@
 /** Telas de menu. Cada função devolve um elemento; quem monta é o App. */
-import { BOT_LEVELS, CLASSES, CLASS_IDS, COLORS, MODES, TEAMS, type BotLevel, type ModeId } from "../../shared/content";
+import { BOT_LEVELS, CLASSES, CLASS_IDS, COLORS, MAPS, MAP_IDS, MODES, TEAMS, perkOf, versionName, type BotLevel, type MapChoice, type ModeId } from "../../shared/content";
 import type { EndMsg, Profile, PublicMember, RoomConfig, RoomMsg } from "../../shared/protocol";
 import type { Options } from "../store";
 import { el } from "./dom";
@@ -46,15 +46,16 @@ export function garage(me: Profile, o: { done: (p: Profile) => void; back: Fn; p
     const c = CLASSES[p.cls], n = (v: number) => v.toLocaleString("pt-BR");
     detail.replaceChildren(
       el("p", { cls: "blurb" }, c.blurb),
-      bar("Vida", c.hp, 160, n(c.hp)), bar("Velocidade", c.speed, 13, n(c.speed)),
-      bar("Dano por segundo", c.damage / c.fireInterval, 56, n(Math.round(c.damage / c.fireInterval))),
-      bar("Alcance do tiro", c.bulletSpeed, 52, `${c.bounces} ricochete${c.bounces > 1 ? "s" : ""}`),
-      el("p", { cls: "ability" }, el("b", {}, c.ability.name), ` ${c.ability.text} Recarga de ${c.ability.cooldown} s.`));
+      bar("Vida", c.hp, 240, n(c.hp)), bar("Velocidade", c.speed, 13.2, n(c.speed)), bar("Alcance", c.attack.range, 34, `${n(c.attack.range)} m`),
+      el("dl", { cls: "kit", style: `--c:${c.accent}` },
+        el("dt", {}, "Ataque"), el("dd", {}, c.attack.text),
+        el("dt", { cls: "sup" }, "Super"), el("dd", {}, el("b", {}, c.super.name), ` ${c.super.text}`),
+        ...[2, 3, 4].flatMap((l) => [el("dt", {}, versionName(l)), el("dd", {}, perkOf(p.cls, l))])));
     for (const b of classes.children) b.setAttribute("aria-pressed", String((b as HTMLElement).dataset.id === p.cls));
     for (const b of colors.children) b.setAttribute("aria-pressed", String((b as HTMLElement).dataset.id === p.color));
     o.preview(p);
   };
-  classes.append(...CLASS_IDS.map((id) => el("button", { type: "button", "data-id": id, onclick: () => { p.cls = id; draw(); } }, el("b", {}, CLASSES[id].name), el("span", {}, CLASSES[id].role))));
+  classes.append(...CLASS_IDS.map((id) => el("button", { type: "button", "data-id": id, style: `--c:${CLASSES[id].accent}`, onclick: () => { p.cls = id; draw(); } }, el("b", {}, CLASSES[id].name), el("small", {}, CLASSES[id].kind), el("span", {}, CLASSES[id].role))));
   colors.append(...COLORS.map((c, i) => el("button", { type: "button", "data-id": c, style: `--c:${c}`, "aria-label": `Cor ${i + 1}`, onclick: () => { p.color = c; draw(); } })));
   draw();
   const submit = () => {
@@ -85,13 +86,14 @@ export function train(level: BotLevel, o: { set: (l: BotLevel) => void; go: Fn; 
   return el("section", { cls: "screen side" }, el("h2", {}, "Treino"),
     field("Nível dos bots", choice("Nível", level, (Object.keys(BOT_LEVELS) as BotLevel[]).map((v) => ({ v, label: BOT_LEVELS[v].name })), o.set), text),
     controlsHelp(),
+    el("ul", { cls: "tips" }, ["Causar dano carrega o Super.", "Eliminações evoluem seu tanque até a v4 LTS.", "Nuvens escondem você, até atirar ou alguém chegar perto.", "Fique 4 s fora de combate para recuperar vida."].map((t) => el("li", {}, t))),
     el("div", { cls: "row" }, btn("Começar", o.go, { cls: "btn main", autofocus: true }), back(o.back)));
 }
 const controlsHelp = () => {
   const r = (a: string, k: string, p: string) => el("tr", {}, el("th", { scope: "row" }, a), el("td", {}, k), el("td", {}, p));
   return el("table", { cls: "keys" }, el("thead", {}, el("tr", {}, el("td"), el("th", { scope: "col" }, "Teclado e mouse"), el("th", { scope: "col" }, "Controle"))),
     el("tbody", {}, r("Mover", "WASD", "Analógico esquerdo"), r("Mirar", "Mouse", "Analógico direito"), r("Atirar", "Botão esquerdo", "RT"),
-      r("Dash", "Espaço", "A"), r("Habilidade", "Botão direito ou E", "LB"), r("Placar", "Tab", "Select")));
+      r("Dash", "Espaço", "A"), r("Super", "Botão direito ou E", "LB"), r("Placar", "Tab", "Select")));
 };
 
 export function options(v: Options, o: { set: (p: Partial<Options>) => void; back: Fn; fullscreen: Fn }) {
@@ -135,6 +137,7 @@ export function room(r: RoomMsg, me: number, a: RoomActions) {
         el("p", { cls: "note" }, bots ? `${bots} ${bots > 1 ? "bots completam" : "bot completa"} a partida.` : "Sem bots nesta partida.")),
       el("div", { cls: "cfg" }, el("h3", {}, boss ? "Partida" : "Partida (definida pelo dono)"),
         field("Modo", choice("Modo", r.mode, (Object.keys(MODES) as ModeId[]).map((v) => ({ v, label: MODES[v].name })), (mode) => a.cfg({ mode }), !boss), MODES[r.mode].text),
+        field("Mapa", choice("Mapa", r.map, [{ v: "random" as MapChoice, label: "Sortear" }, ...MAP_IDS.map((v) => ({ v: v as MapChoice, label: MAPS[v].name }))], (map) => a.cfg({ map }), !boss), r.map === "random" ? "Um mapa diferente a cada partida." : MAPS[r.map].text),
         field("Total de tanques", choice("Total", r.fill, [0, 4, 6, 8, 10, 12].map((v) => ({ v, label: v ? String(v) : "Só pessoas" })), (fill) => a.cfg({ fill }), !boss)),
         field("Nível dos bots", choice("Nível", r.level, (Object.keys(BOT_LEVELS) as BotLevel[]).map((v) => ({ v, label: BOT_LEVELS[v].name })), (level) => a.cfg({ level }), !boss)),
         field("Jogo rápido", choice("Jogo rápido", r.pub ? 1 : 0, [{ v: 0, label: "Sala privada" }, { v: 1, label: "Sala aberta" }], (n) => a.cfg({ pub: !!n }), !boss), r.pub ? "Qualquer colega pode cair aqui pelo Jogo rápido." : "Só entra quem tem o link ou o código."))),
@@ -160,10 +163,10 @@ export function result(e: EndMsg, me: number, o: { room: Fn; leave: Fn }) {
     el("h2", { "data-testid": "outcome" }, res.text), el("p", { cls: "sub" }, sub),
     e.highlight && who && el("div", { cls: "medal" }, el("i", { style: `background:${who.color}` }), el("div", {}, el("b", {}, e.highlight.title), el("span", {}, `${who.name}: ${e.highlight.text}`))),
     el("div", { cls: "scroll" }, el("table", { cls: "scores" },
-      el("thead", {}, el("tr", {}, ["Jogador", "Pontos", "Elim.", "Mortes", "Assist.", "Dano", "Precisão"].map((h) => el("th", { scope: "col" }, h)))),
+      el("thead", {}, el("tr", {}, ["Jogador", "Pontos", "Elim.", "Mortes", "Assist.", "Dano", "Precisão", "Versão"].map((h) => el("th", { scope: "col" }, h)))),
       el("tbody", {}, e.rows.map((r) => el("tr", { cls: r.id === me ? "me" : "" },
         el("td", {}, el("i", { style: `background:${e.mode === "teams" ? TEAMS[r.team].color : r.color}` }), r.name),
-        [r.score, r.kills, r.deaths, r.assists, r.dealt, `${Math.round(r.accuracy * 100)}%`].map((v) => el("td", {}, v))))))),
+        [r.score, r.kills, r.deaths, r.assists, r.dealt, `${Math.round(r.accuracy * 100)}%`, versionName(r.level)].map((v) => el("td", {}, v))))))),
     el("div", { cls: "row" }, btn("Voltar à sala", o.room, { cls: "btn main", autofocus: true }), back(o.leave, "Sair para o menu")));
 }
 

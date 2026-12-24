@@ -29,7 +29,7 @@ class Client {
   send(m: unknown) { this.ws.send(JSON.stringify(m)); }
   async open(m: Record<string, unknown> = {}, name = "Ana") {
     await until(() => this.ws.readyState === 1);
-    this.send({ t: "hello", v: PROTOCOL, do: "create", code: "", token: "", me: { name, color: "#ff5964", cls: "segfault" }, ...m });
+    this.send({ t: "hello", v: PROTOCOL, do: "create", code: "", token: "", me: { name, color: "#ff5964", cls: "lambda" }, ...m });
     await until(() => this.last("welcome") || this.last("err"));
     return this;
   }

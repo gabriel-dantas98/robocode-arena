@@ -10,7 +10,7 @@ Abra **http://localhost:7610**. Para jogar com o time, use o IP ou o domínio da
 
 | Endereço | O que é |
 |---|---|
-| `/` | Jogo novo: mata-mata solo e em times, até 12 por sala, com bots |
+| `/` | Jogo novo: mata-mata solo e em times, com 8 tanques, 4 mapas, até 12 por sala e bots |
 | `/g/CODIGO` | Convite direto para uma sala |
 | `/classic` | Robocode original: programe um bot e assista à batalha |
 | `/lab` | Editor do Clássico, para criar e testar bots |
@@ -23,14 +23,29 @@ Abra **http://localhost:7610**. Para jogar com o time, use o IP ou o domínio da
 | Mirar | Mouse | Analógico direito |
 | Atirar | Botão esquerdo | RT |
 | Dash | Espaço | A |
-| Habilidade | Botão direito ou E | LB |
+| Super | Botão direito ou E | LB |
 | Placar / Menu | Tab / Esc | Select / Start |
 
-- **Segfault:** rápido e frágil. *Ponteiro Nulo* teleporta até 8 m.
-- **Stack Overflow:** longo alcance. *Copia e Cola* triplica o próximo disparo.
-- **Tech Debt:** lento e resistente. *Legado* reduz o dano em 60% por 3 s.
+Cada tanque homenageia uma tecnologia. Causar dano carrega o Super.
 
-Os tiros ricocheteiam nas paredes, inclusive contra você. As caixas de papelão quebram.
+| Tanque | Papel | Super |
+|---|---|---|
+| Rust | Linha de frente | **Borrow Checker:** toma posse dos tiros que receberia e os devolve |
+| Go | Mobilidade | **go func():** tiros em todas as direções |
+| Python | Dano contínuo, com veneno | **import antigravity:** salta paredes e cai com impacto |
+| Docker | Suporte pesado | **Compose Up:** escudo para você e os aliados próximos |
+| Kubernetes | Controle | **ReplicaSet:** sobe pods que atiram sozinhos |
+| Terraform | Artilharia por cima das paredes | **terraform destroy:** marca uma área e a explode |
+| Lambda | Assassino | **Scale to Zero:** some, e o próximo ataque causa o dobro |
+| Prometheus | Atirador | **Alertmanager:** revela os inimigos e dispara alertas teleguiados |
+
+- **Evolução:** eliminações e assistências sobem seu tanque de v1 até v4 LTS. Cada versão dá mais vida e dano, muda o visual e libera uma melhoria: mais munição (v2), ataque melhor (v3) e Super melhor (v4 LTS). Derrubar alguém mais evoluído vale mais.
+- **Munição:** as cargas voltam sozinhas.
+- **Nuvens:** escondem quem está dentro, até atirar, levar dano ou um inimigo chegar perto.
+- **Recuperação:** a vida volta depois de 4 s fora de combate.
+- **Mapas:** Datacenter, Dashboard do Grafana, Cluster Kubernetes e Landscape da CNCF. As caixas quebram.
+
+O esconderijo é aplicado no navegador: o servidor envia a posição de todos, então um cliente modificado consegue ver quem está na nuvem.
 
 ## Desenvolvimento do jogo
 
@@ -63,7 +78,7 @@ cd e2e && bun install && GAME_ONLY=1 LOBBY_URL=http://127.0.0.1:7620 bunx playwr
 
 Teste de carga com 40 clientes: `bun run load` em `apps/game`, com o servidor no ar.
 
-Design e próximas etapas: [spec](docs/superpowers/specs/2026-12-23-arena-jogo-base-design.md). Hospedagem: [docs/DEPLOY.md](docs/DEPLOY.md).
+Design: [jogo base e próximas etapas](docs/superpowers/specs/2026-12-23-arena-jogo-base-design.md) e [elenco, evolução e mapas](docs/superpowers/specs/2026-12-24-elenco-tech-e-evolucao.md). Hospedagem: [docs/DEPLOY.md](docs/DEPLOY.md).
 
 ---
 

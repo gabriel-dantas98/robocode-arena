@@ -95,9 +95,16 @@ export class Sound {
 
   shot(cls: ClassId, x: number, z: number) {
     this.play(this.near(x, z), (o) => {
-      if (cls === "segfault") { this.tone({ f: 720, to: 140, t: 0.1, type: "square", v: 0.16, cut: 3200 }, o); this.hiss({ t: 0.06, v: 0.2, f: 5000 }, o); }
-      else if (cls === "techdebt") { this.tone({ f: 170, to: 38, t: 0.3, v: 0.75 }, o); this.hiss({ t: 0.22, v: 0.45, f: 1500, to: 200 }, o); }
-      else { this.tone({ f: 300, to: 52, t: 0.24, type: "triangle", v: 0.6 }, o); this.hiss({ t: 0.16, v: 0.5, f: 4200, to: 500 }, o); this.tone({ f: 1900, to: 500, t: 0.12, v: 0.08 }, o); }
+      switch (cls) {
+        case "go": this.tone({ f: 860, to: 260, t: 0.07, type: "square", v: 0.13, cut: 3400 }, o); this.hiss({ t: 0.04, v: 0.14, f: 5200 }, o); break;
+        case "lambda": this.tone({ f: 620, to: 110, t: 0.11, type: "sawtooth", v: 0.18, cut: 3000 }, o); this.hiss({ t: 0.08, v: 0.26, f: 4800 }, o); break;
+        case "rust": this.tone({ f: 210, to: 46, t: 0.2, v: 0.6 }, o); this.hiss({ t: 0.18, v: 0.55, f: 3000, to: 300 }, o); break;
+        case "python": this.hiss({ t: 0.22, v: 0.4, f: 6200, to: 1800, type: "bandpass", q: 2 }, o); this.tone({ f: 330, to: 120, t: 0.14, type: "triangle", v: 0.3 }, o); break;
+        case "docker": this.tone({ f: 170, to: 38, t: 0.3, v: 0.75 }, o); this.hiss({ t: 0.2, v: 0.4, f: 1500, to: 200 }, o); break;
+        case "kubernetes": this.tone({ f: 440, to: 150, t: 0.12, type: "square", v: 0.16, cut: 2400 }, o); this.tone({ f: 660, to: 220, t: 0.1, type: "triangle", v: 0.2 }, o); break;
+        case "terraform": this.tone({ f: 120, to: 420, t: 0.16, type: "triangle", v: 0.42 }, o); this.hiss({ t: 0.14, v: 0.3, f: 900 }, o); break;
+        case "prometheus": this.tone({ f: 300, to: 52, t: 0.26, type: "triangle", v: 0.62 }, o); this.hiss({ t: 0.18, v: 0.52, f: 4200, to: 500 }, o); this.tone({ f: 1900, to: 500, t: 0.12, v: 0.08 }, o);
+      }
     });
   }
   bounce(x: number, z: number) { this.play(this.near(x, z), (o) => this.tone({ f: 1500 + Math.random() * 900, to: 900, t: 0.09, type: "triangle", v: 0.12 }, o)); }
@@ -115,13 +122,30 @@ export class Sound {
   }
   frag() { this.play(FULL, (o) => { const t = this.ctx!.currentTime; [76, 83].forEach((n, i) => this.tone({ f: hz(n), t: 0.16, type: "triangle", v: 0.24, at: t + i * 0.07 }, o)); }); }
   dash(x: number, z: number) { this.play(this.near(x, z), (o) => this.hiss({ t: 0.26, v: 0.4, f: 500, to: 3800, type: "bandpass", q: 1.4 }, o)); }
-  ability(cls: ClassId, x: number, z: number) {
+  super(cls: ClassId, x: number, z: number) {
     this.play(this.near(x, z), (o) => {
-      if (cls === "segfault") { this.tone({ f: 240, to: 1900, t: 0.2, type: "sawtooth", v: 0.16, cut: 2800 }, o); this.tone({ f: 1500, to: 280, t: 0.26, v: 0.15 }, o); }
-      else if (cls === "techdebt") { this.tone({ f: 92, t: 0.5, type: "sawtooth", v: 0.35, cut: 520 }, o); this.tone({ f: 184, to: 138, t: 0.4, type: "square", v: 0.12, cut: 900 }, o); }
-      else { const t = this.ctx!.currentTime; for (let i = 0; i < 3; i++) this.tone({ f: 620 * 1.25 ** i, t: 0.08, type: "square", v: 0.12, cut: 3000, at: t + i * 0.055 }, o); }
+      const t = this.ctx!.currentTime;
+      const arp = (notes: number[], gap: number, type: OscillatorType, v: number) => notes.forEach((n, i) => this.tone({ f: hz(n), t: 0.14, type, v, cut: 3200, at: t + i * gap }, o));
+      this.tone({ f: 90, to: 260, t: 0.3, type: "sawtooth", v: 0.26, cut: 900 }, o);
+      switch (cls) {
+        case "rust": this.tone({ f: 92, t: 0.6, type: "sawtooth", v: 0.35, cut: 520 }, o); this.tone({ f: 184, to: 138, t: 0.5, type: "square", v: 0.12, cut: 900 }, o); break;
+        case "go": arp([67, 71, 74, 79, 83, 86], 0.03, "square", 0.12); break;
+        case "python": this.tone({ f: 180, to: 900, t: 0.4, type: "triangle", v: 0.35 }, o); break;
+        case "docker": arp([57, 64, 69], 0.08, "triangle", 0.28); break;
+        case "kubernetes": arp([62, 69, 74, 81], 0.07, "square", 0.12); break;
+        case "terraform": for (let i = 0; i < 4; i++) this.tone({ f: 520, t: 0.12, type: "square", v: 0.12, cut: 1800, at: t + i * 0.26 }, o); break;
+        case "lambda": this.tone({ f: 1500, to: 160, t: 0.4, type: "sine", v: 0.22 }, o); this.hiss({ t: 0.4, v: 0.25, f: 6000, to: 300 }, o); break;
+        case "prometheus": for (let i = 0; i < 3; i++) this.tone({ f: 980, to: 740, t: 0.12, type: "square", v: 0.13, cut: 2600, at: t + i * 0.13 }, o);
+      }
     });
   }
+  blast(x: number, z: number, big: boolean) {
+    this.play(this.near(x, z), (o) => { const k = big ? 1 : 0.6; this.tone({ f: 150 * k + 40, to: 28, t: 0.6 * k, v: 0.9 * k }, o); this.hiss({ t: 0.6 * k, v: 0.7 * k, f: 2200, to: 110 }, o); });
+  }
+  own(x: number, z: number) { this.play(this.near(x, z), (o) => this.tone({ f: 1800, to: 2600, t: 0.12, type: "triangle", v: 0.22 }, o)); }
+  pod(x: number, z: number, up: boolean) { this.play(this.near(x, z), (o) => this.tone({ f: up ? 320 : 640, to: up ? 760 : 160, t: 0.18, type: "square", v: 0.12, cut: 2000 }, o)); }
+  charged() { this.play(FULL, (o) => { const t = this.ctx!.currentTime; [74, 81].forEach((n, i) => this.tone({ f: hz(n), t: 0.22, type: "triangle", v: 0.2, at: t + i * 0.09 }, o)); }); }
+  levelUp() { this.play(FULL, (o) => { const t = this.ctx!.currentTime; [62, 66, 69, 74, 78, 81, 86].forEach((n, i) => { this.tone({ f: hz(n), t: 0.3, type: "square", v: 0.1, cut: 3400, at: t + i * 0.06 }, o); this.tone({ f: hz(n - 12), t: 0.3, type: "triangle", v: 0.16, at: t + i * 0.06 }, o); }); }); }
   pickup(x: number, z: number) { this.play(this.near(x, z), (o) => { const t = this.ctx!.currentTime; [69, 73, 76, 81].forEach((n, i) => this.tone({ f: hz(n), t: 0.18, type: "triangle", v: 0.2, at: t + i * 0.05 }, o)); }); }
   crate(x: number, z: number) { this.play(this.near(x, z), (o) => { this.hiss({ t: 0.3, v: 0.6, f: 1700, to: 260 }, o); this.tone({ f: 210, to: 70, t: 0.18, type: "square", v: 0.22, cut: 700 }, o); }); }
   spawn() { this.play(FULL, (o) => { this.tone({ f: 170, to: 680, t: 0.34, type: "triangle", v: 0.26 }, o); }); }

@@ -3,14 +3,14 @@ import "@fontsource/oxanium/latin-600.css";
 import "@fontsource/oxanium/latin-800.css";
 import "./style.css";
 import { Bot } from "../shared/bots";
-import { BOT_NAMES, CLASSES, CLASS_IDS, COLORS, DT, MODES, TICK_RATE, type BotLevel } from "../shared/content";
-import { decodeTank, FLAG, quantize, type EndMsg, type ErrCode, type Profile, type PublicMember, type RoomMsg, type ServerMsg, type SnapMsg } from "../shared/protocol";
+import { BOT_NAMES, CLASS_IDS, COLORS, DT, MAP_IDS, MODES, maxHp, TICK_RATE, type BotLevel } from "../shared/content";
+import { decodeTank, FLAG, flagsOf, quantize, type EndMsg, type ErrCode, type Profile, type PublicMember, type RoomMsg, type ServerMsg, type SnapMsg } from "../shared/protocol";
 import { addTank, createState, step, type Input, type SimEvent, type State } from "../shared/sim";
 import { Sound } from "./audio";
 import { Controls } from "./input";
 import { Net, type Lost } from "./net";
 import { Interpolator, Predictor } from "./predict";
-import { ArenaView, type ViewState, type ViewTank } from "./render/arena";
+import { ArenaView, hide, type ViewState, type ViewTank } from "./render/arena";
 import { Engine } from "./render/engine";
 import { Stage } from "./render/stage";
 import { loadOptions, loadProfile, saveOptions, saveProfile } from "./store";
@@ -46,6 +46,8 @@ class App {
   private events: [number, SimEvent][] = [];
   private end: EndMsg | null = null;
   private paused = false;
+  /** O super já estava carregado no quadro anterior. */
+  private charged = false;
   private live = false;
   private level: BotLevel = "mid";
   private demo = this.newDemo();
@@ -282,7 +284,7 @@ class App {
       case "s":
         this.snap = m;
         this.interp.add(m, performance.now() / 1000);
-        this.predictor.others = m.T.filter((t) => t[0] !== this.id && t[9] & FLAG.alive).map(decodeTank);
+        this.predictor.others = m.T.filter((t) => t[0] !== this.id && t[9] & FLAG.alive && !(t[9] & FLAG.leap)).map(decodeTank);
         this.predictor.reconcile(m);
         if (m.S) this.hud.setScores(m.S);
         for (const e of m.E ?? []) {
@@ -307,6 +309,9 @@ class App {
     this.end = null;
     this.paused = false;
     this.arena.clear();
+    this.arena.setMap(this.room!.arena);
+    this.predictor.setMap(this.room!.arena);
+    this.charged = false;
     this.hud.reset();
     this.hud.setPeople(this.people, this.room!.mode);
     this.interp.reset();
@@ -326,7 +331,7 @@ class App {
   private results(m: EndMsg) {
     const color = (r: EndMsg["rows"][number]) => r.color;
     const top = m.mode === "teams" && m.winner >= 0 ? m.rows.filter((r) => r.team === m.winner) : m.rows;
-    this.stage.show(top.slice(0, 3).map((r) => ({ cls: r.cls, color: color(r) })), true);
+    this.stage.show(top.slice(0, 3).map((r) => ({ cls: r.cls, color: color(r), level: r.level })), true);
     const go = () => { this.end = null; if (this.room?.phase === "match") this.enterGame(); else this.roomScreen(); };
     this.show("result", ui.result(m, this.id, { room: go, leave: () => this.leave() }), go);
   }
@@ -359,14 +364,12 @@ class App {
     const b = this.predictor.body;
     if (!b) return;
     const i = quantize({ seq: ++this.seq, ...this.controls.sample(() => this.aim()) });
-    const x = b.x, z = b.z;
     const acts = this.predictor.push(i);
     this.net.input(i);
     if (!acts) return;
-    if (acts.shots) this.event({ k: "shot", id: this.id, x: b.x, z: b.z, a: b.turret, n: acts.shots });
+    if (acts.shot) this.event({ k: "shot", id: this.id, x: b.x, z: b.z, a: b.turret });
     if (acts.dash) this.event({ k: "dash", id: this.id, x: b.x, z: b.z });
-    if (acts.tp) this.event({ k: "tp", id: this.id, x, z, x2: b.x, z2: b.z });
-    else if (acts.ability) this.event({ k: "ability", id: this.id });
+    if (acts.super) this.event({ k: "super", id: this.id, x: b.x, z: b.z });
   }
 
   private gameFrame(dt: number) {
@@ -403,13 +406,18 @@ class App {
         if (pad) cursor = this.arena.screen(fx + ax, 0.8, fz + az);
       }
     }
-    const view: ViewState = { mode: this.room!.mode, me: this.id, tanks, bullets: s.bullets, crates: s.crates, pickups: s.pickups };
+    const view: ViewState = { mode: this.room!.mode, me: this.id, tanks, bullets: s.bullets, zones: s.zones, pods: s.pods, crates: s.crates, pickups: s.pickups };
+    hide(this.arena.mapId, tanks, this.id);
+    if (body) {
+      if (body.charge >= 1 && !this.charged) this.sound.charged();
+      this.charged = body.charge >= 1;
+    }
     this.sound.listener = { x: fx, z: fz };
     if (this.live) this.sound.intensity = snap.r <= 30 || snap.o ? 2 : 1;
     this.arena.follow(fx, fz, ax, az, dt);
     this.arena.update(view, dt);
     this.hud.update({
-      mode: view.mode, me: this.id, time: snap.r, overtime: !!snap.o, teamScore: snap.g, goal: MODES[view.mode].goal,
+      mode: view.mode, map: this.arena.mapId, me: this.id, time: snap.r, overtime: !!snap.o, teamScore: snap.g, goal: MODES[view.mode].goal,
       tanks, body, hp: raw?.[7] ?? 0, shield: raw?.[8] ?? 0, respawn: snap.w, pickups: s.pickups,
       ping: this.net.ping, fps: this.opt.fps ? this.fps : null, pad: this.controls.device === "pad",
       cursor, project: (x, y, z) => this.arena.screen(x, y, z),
@@ -419,12 +427,12 @@ class App {
   private event(e: SimEvent) {
     const a = this.arena, s = this.sound, me = this.id;
     a.event(e, me);
-    const cls = (id: number) => this.snap?.T.find((t) => t[0] === id)?.[9] ?? 0;
-    const type = (id: number) => CLASS_IDS[cls(id) >> 6];
+    const tank = (id: number) => { const r = this.snap?.T.find((t) => t[0] === id); return r && decodeTank(r); };
+    const type = (id: number) => tank(id)?.cls ?? "go";
     const where = (id: number): [number, number] => {
       if (id === me && this.predictor.body) return [this.predictor.body.x, this.predictor.body.z];
-      const t = this.snap?.T.find((r) => r[0] === id);
-      return t ? [t[1] / 100, t[2] / 100] : [0, 0];
+      const t = tank(id);
+      return t ? [t.x, t.z] : [0, 0];
     };
     switch (e.k) {
       case "shot": s.shot(type(e.id), e.x, e.z); break;
@@ -440,8 +448,11 @@ class App {
         if (e.by === me && e.id !== me) s.frag();
         break;
       case "dash": s.dash(e.x, e.z); break;
-      case "tp": s.ability("segfault", e.x2, e.z2); break;
-      case "ability": s.ability(type(e.id), ...where(e.id)); break;
+      case "super": s.super(type(e.id), e.x, e.z); break;
+      case "blast": s.blast(e.x, e.z, e.r > 3.2); break;
+      case "own": s.own(e.x, e.z); break;
+      case "pod": s.pod(e.x, e.z, e.up); break;
+      case "level": if (e.id === me) { s.levelUp(); this.hud.levelUp(type(me), e.level); } break;
       case "pickup": s.pickup(...where(e.id)); break;
       case "crate": { const c = this.predictor.world.map.crates[e.i]; s.crate(c.x, c.z); break; }
       case "spawn": if (e.id === me) s.spawn(); break;
@@ -452,10 +463,11 @@ class App {
   // ───────────── demonstração ao fundo do menu ─────────────
 
   private newDemo(): { s: State; bots: Map<number, Bot>; info: Map<number, { name: string; color: string }>; acc: number } {
-    const seed = (Math.random() * 1e9) | 0, s = createState({ mode: "ffa", seed, duration: 1e6, goal: 1e6 });
+    const seed = (Math.random() * 1e9) | 0, map = MAP_IDS[seed % MAP_IDS.length], s = createState({ mode: "ffa", seed, map, duration: 1e6, goal: 1e6 });
+    this.arena.setMap(map);
     const bots = new Map<number, Bot>(), info = new Map<number, { name: string; color: string }>();
-    for (let i = 1; i <= 7; i++) {
-      addTank(s, { id: i, cls: CLASS_IDS[i % 3] });
+    for (let i = 1; i <= 8; i++) {
+      addTank(s, { id: i, cls: CLASS_IDS[i % CLASS_IDS.length] });
       bots.set(i, new Bot("mid", seed + i));
       info.set(i, { name: BOT_NAMES[i], color: COLORS[(seed + i * 3) % COLORS.length] });
     }
@@ -483,16 +495,16 @@ class App {
     this.arena.update({
       mode: "ffa", me: 0,
       tanks: d.s.tanks.map((t) => ({
-        ...t, ...d.info.get(t.id)!, hp: t.alive ? t.hp : CLASSES[t.cls].hp,
-        flags: (t.alive ? FLAG.alive : 0) | (t.armorT > 0 ? FLAG.armor : 0) | (t.overT > 0 ? FLAG.over : 0) | (t.protT > 0 ? FLAG.prot : 0) | (t.dashT > 0 ? FLAG.dash : 0),
+        ...t, ...d.info.get(t.id)!, hp: t.alive ? t.hp : maxHp(t),
+        flags: flagsOf(t) | FLAG.reveal,
       })),
-      bullets: d.s.bullets, crates: d.s.crates.map((c) => +(c.hp > 0)).join(""), pickups: d.s.pickups.map((p) => +(p <= 0)).join(""),
+      bullets: d.s.bullets, zones: d.s.zones.map((z) => ({ ...z, f: z.t / z.max })), pods: d.s.pods, crates: d.s.crates.map((c) => +(c.hp > 0)).join(""), pickups: d.s.pickups.map((p) => +(p <= 0)).join(""),
     }, dt);
   }
 }
 
 /** O cliente já mostrou estes ao prever a própria ação. */
-const PREDICTED = new Set<SimEvent["k"]>(["shot", "dash", "tp", "ability"]);
+const PREDICTED = new Set<SimEvent["k"]>(["shot", "dash", "super"]);
 /** Eventos do próprio jogador não esperam o atraso da interpolação. */
 function urgent(e: SimEvent, me: number): boolean {
   return "id" in e && e.id === me;

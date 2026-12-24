@@ -1,13 +1,13 @@
 /** Formato das mensagens. Toda validação do que vem do cliente acontece aqui. */
 import {
-  CLASS_IDS, COLORS, isClass, isLevel, isMode, type BotLevel, type ClassId, type ModeId,
+  CLASS_IDS, COLORS, isClass, isLevel, isMapChoice, isMode, type BotLevel, type ClassId, type MapChoice, type MapId, type ModeId,
 } from "./content";
-import type { Body, Input, SimEvent, State, Tank } from "./sim";
+import type { Body, BulletKind, Input, SimEvent, State, Tank } from "./sim";
 
-export const PROTOCOL = 1;
+export const PROTOCOL = 2;
 
 export type Profile = { name: string; color: string; cls: ClassId };
-export type RoomConfig = { mode: ModeId; fill: number; level: BotLevel; pub: boolean };
+export type RoomConfig = { mode: ModeId; fill: number; level: BotLevel; pub: boolean; map: MapChoice };
 export type HelloAction = "quick" | "create" | "train" | "join";
 
 export type ClientMsg =
@@ -26,10 +26,12 @@ export type Phase = "lobby" | "countdown" | "match" | "result";
 export type PublicMember = Profile & { id: number; team: number; ready: boolean; bot: boolean; on: boolean };
 export type RoomMsg = RoomConfig & {
   t: "room"; code: string; phase: Phase; owner: number; members: PublicMember[];
+  /** Mapa da partida atual, já sorteado. */
+  arena: MapId;
 };
 export type ResultRow = Profile & {
   id: number; team: number; bot: boolean; score: number; kills: number; deaths: number;
-  assists: number; dealt: number; accuracy: number; streak: number;
+  assists: number; dealt: number; accuracy: number; streak: number; level: number;
 };
 export type EndMsg = {
   t: "end"; mode: ModeId; winner: number; teamScore: [number, number]; rows: ResultRow[];
@@ -39,11 +41,14 @@ export type TankRow = [
   id: number, x: number, z: number, vx: number, vz: number, body: number, turret: number,
   hp: number, shield: number, flags: number,
 ];
-/** id, pontos, eliminações, mortes, assistências */
-export type ScoreRow = [number, number, number, number, number];
+/** id, pontos, eliminações, mortes, assistências, versão, XP */
+export type ScoreRow = [number, number, number, number, number, number, number];
 export type SnapMsg = {
   t: "s"; k: number; a: number; r: number; o: 0 | 1; g: [number, number];
-  T: TankRow[]; B: [id: number, x: number, z: number, vx: number, vz: number, owner: number][];
+  T: TankRow[]; B: [id: number, x: number, z: number, vx: number, vz: number, owner: number, kind: number][];
+  /** Áreas marcadas (`f` vai de 1 a 0) e pods. */
+  Z: [id: number, x: number, z: number, r: number, f: number, owner: number][];
+  U: [id: number, x: number, z: number, a: number, hp: number, owner: number][];
   C: string; P: string; me: (number | string)[] | null; w: number;
   S?: ScoreRow[]; E?: [tick: number, ev: SimEvent][];
 };
@@ -122,12 +127,13 @@ export function parseClient(raw: unknown): ClientMsg | null {
     case "ready": return typeof m.on === "boolean" ? { t: "ready", on: m.on } : null;
     case "cfg": {
       if (!obj(m.cfg)) return null;
-      const { mode, fill, level, pub } = m.cfg;
+      const { mode, fill, level, pub, map } = m.cfg;
       const cfg: Partial<RoomConfig> = {};
       if (mode !== undefined) { if (!isMode(mode)) return null; cfg.mode = mode; }
       if (level !== undefined) { if (!isLevel(level)) return null; cfg.level = level; }
       if (fill !== undefined) { if (!Number.isInteger(fill) || !num(fill, 0, 12)) return null; cfg.fill = fill; }
       if (pub !== undefined) { if (typeof pub !== "boolean") return null; cfg.pub = pub; }
+      if (map !== undefined) { if (!isMapChoice(map)) return null; cfg.map = map; }
       return { t: "cfg", cfg };
     }
     case "start": case "abort": case "leave": return { t: m.t };
@@ -139,8 +145,8 @@ export function parseClient(raw: unknown): ClientMsg | null {
 // ───────────────────────── snapshots ─────────────────────────
 
 const BODY_KEYS = [
-  "cls", "alive", "x", "z", "vx", "vz", "body", "turret", "fireCd", "dashT", "dashCd", "dashX", "dashZ",
-  "abilityCd", "armorT", "overT", "protT", "shield", "shieldT", "triple",
+  "cls", "level", "alive", "x", "z", "vx", "vz", "body", "turret", "ammo", "fireCd", "burst", "burstT",
+  "dashT", "dashCd", "dashX", "dashZ", "charge", "ownT", "hideT", "leapT", "cold", "overT", "protT", "shield", "shieldT",
 ] as const satisfies readonly (keyof Body)[];
 const r5 = (v: number) => Math.round(v * 1e5) / 1e5;
 
@@ -150,34 +156,43 @@ export const encodeBody = (t: Body) => BODY_KEYS.map((k) => {
 });
 export function decodeBody(a: (number | string)[]): Body {
   const o: Record<string, unknown> = {};
-  BODY_KEYS.forEach((k, i) => { o[k] = k === "alive" || k === "triple" ? !!a[i] : a[i]; });
+  BODY_KEYS.forEach((k, i) => { o[k] = k === "alive" || k === "cold" ? !!a[i] : a[i]; });
   return o as Body;
 }
 
-export const FLAG = { alive: 1, armor: 2, over: 4, prot: 8, triple: 16, dash: 32 } as const;
+export const FLAG = {
+  alive: 1, own: 2, over: 4, prot: 8, cold: 16, dash: 32, hide: 64, reveal: 128, leap: 256, poison: 512,
+} as const;
+const LEVEL_SHIFT = 10, CLASS_SHIFT = 13;
+export const flagsOf = (t: Tank): number =>
+  (t.alive ? FLAG.alive : 0) | (t.ownT > 0 ? FLAG.own : 0) | (t.overT > 0 ? FLAG.over : 0) | (t.protT > 0 ? FLAG.prot : 0)
+  | (t.cold ? FLAG.cold : 0) | (t.dashT > 0 ? FLAG.dash : 0) | (t.hideT > 0 ? FLAG.hide : 0) | (t.revealT > 0 ? FLAG.reveal : 0)
+  | (t.leapT > 0 ? FLAG.leap : 0) | (t.poison ? FLAG.poison : 0)
+  | (t.level << LEVEL_SHIFT) | (CLASS_IDS.indexOf(t.cls) << CLASS_SHIFT);
 const q = (v: number, k: number) => Math.round(v * k);
 const encodeTank = (t: Tank): TankRow => [
   t.id, q(t.x, 100), q(t.z, 100), q(t.vx, 10), q(t.vz, 10),
-  q(Math.atan2(Math.sin(t.body), Math.cos(t.body)), 1000), q(t.turret, 1000), Math.ceil(t.hp), Math.ceil(t.shield),
-  (t.alive ? 1 : 0) | (t.armorT > 0 ? 2 : 0) | (t.overT > 0 ? 4 : 0) | (t.protT > 0 ? 8 : 0) | (t.triple ? 16 : 0) | (t.dashT > 0 ? 32 : 0)
-    | (CLASS_IDS.indexOf(t.cls) << 6),
+  q(Math.atan2(Math.sin(t.body), Math.cos(t.body)), 1000), q(t.turret, 1000), Math.ceil(t.hp), Math.ceil(t.shield), flagsOf(t),
 ];
 export type NetTank = {
   id: number; x: number; z: number; vx: number; vz: number; body: number; turret: number;
-  hp: number; shield: number; flags: number; cls: ClassId;
+  hp: number; shield: number; flags: number; cls: ClassId; level: number;
 };
 export const decodeTank = (r: TankRow): NetTank => ({
   id: r[0], x: r[1] / 100, z: r[2] / 100, vx: r[3] / 10, vz: r[4] / 10, body: r[5] / 1000, turret: r[6] / 1000,
-  hp: r[7], shield: r[8], flags: r[9], cls: CLASS_IDS[r[9] >> 6],
+  hp: r[7], shield: r[8], flags: r[9], cls: CLASS_IDS[r[9] >> CLASS_SHIFT], level: (r[9] >> LEVEL_SHIFT) & 7,
 });
+export const BULLET_KINDS: BulletKind[] = ["shot", "poison", "container", "layer", "alert", "pod"];
 
 /** Parte igual para todos os jogadores da sala. */
 export type SharedSnap = Omit<SnapMsg, "a" | "me" | "w" | "S" | "E">;
 export const encodeShared = (s: State): SharedSnap => ({
   t: "s", k: s.tick, r: Math.round(s.time * 10) / 10, o: s.overtime ? 1 : 0, g: s.teamScore,
   T: s.tanks.map(encodeTank),
-  B: s.bullets.map((b) => [b.id, q(b.x, 100), q(b.z, 100), q(b.vx, 10), q(b.vz, 10), b.owner]),
+  B: s.bullets.map((b) => [b.id, q(b.x, 100), q(b.z, 100), q(b.vx, 10), q(b.vz, 10), b.owner, BULLET_KINDS.indexOf(b.kind)]),
+  Z: s.zones.map((z) => [z.id, q(z.x, 100), q(z.z, 100), q(z.r, 100), q(Math.max(0, z.t / z.max), 100), z.owner]),
+  U: s.pods.map((p) => [p.id, q(p.x, 100), q(p.z, 100), q(p.a, 1000), Math.ceil(p.hp), p.owner]),
   C: s.crates.map((c) => (c.hp > 0 ? 1 : 0)).join(""),
   P: s.pickups.map((p) => (p <= 0 ? 1 : 0)).join(""),
 });
-export const encodeScores = (s: State): ScoreRow[] => s.tanks.map((t) => [t.id, t.score, t.kills, t.deaths, t.assists]);
+export const encodeScores = (s: State): ScoreRow[] => s.tanks.map((t) => [t.id, t.score, t.kills, t.deaths, t.assists, t.level, t.xp]);

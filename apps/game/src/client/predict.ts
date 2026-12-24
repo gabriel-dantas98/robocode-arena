@@ -1,7 +1,7 @@
 /** Predição do próprio tanque e interpolação dos demais. Sem DOM nem rede: testável em isolamento. */
-import { CLASSES, DT, MAPS, TICK_RATE } from "../shared/content";
-import { decodeBody, decodeTank, FLAG, type NetTank, type SnapMsg } from "../shared/protocol";
-import { collide, controlTank, separate, angleDiff, type Acts, type Body, type Input, type World } from "../shared/sim";
+import { CLASSES, DT, MAPS, TICK_RATE, type MapId } from "../shared/content";
+import { BULLET_KINDS, decodeBody, decodeTank, FLAG, type NetTank, type SnapMsg } from "../shared/protocol";
+import { collide, controlTank, separate, angleDiff, type Acts, type Body, type BulletKind, type Input, type World } from "../shared/sim";
 
 type Other = { x: number; z: number; cls: Body["cls"] };
 
@@ -14,15 +14,17 @@ export class Predictor {
   correction = 0;
   private prev = { x: 0, z: 0 };
   private pending: Input[] = [];
-  readonly world: World = { map: MAPS.datacenter, crates: MAPS.datacenter.crates.map(() => ({ hp: 1 })) };
+  world!: World;
   others: Other[] = [];
 
+  constructor() { this.setMap("datacenter"); }
+  setMap(id: MapId) { this.world = { map: MAPS[id], crates: MAPS[id].crates.map(() => ({ hp: 1 })) }; }
   reset() { this.body = null; this.pending = []; this.ox = this.oz = 0; }
 
   private advance(i: Input): Acts {
     const b = this.body!;
     const acts = controlTank(this.world, b, i);
-    for (const o of this.others) if (separate(b, { ...o }, 0.5)) collide(this.world, b, CLASSES[b.cls].radius);
+    if (b.leapT <= 0) for (const o of this.others) if (separate(b, { ...o }, 0.5)) collide(this.world, b, CLASSES[b.cls].radius);
     return acts;
   }
   push(i: Input): Acts | null {
@@ -31,11 +33,10 @@ export class Predictor {
     this.pending.push(i);
     if (this.pending.length > 180) this.pending.shift();
     const acts = this.advance(i);
-    if (acts.tp) this.prev = { x: this.body.x, z: this.body.z };
     return acts;
   }
   reconcile(s: SnapMsg) {
-    for (let i = 0; i < s.C.length; i++) this.world.crates[i].hp = s.C[i] === "1" ? 1 : 0;
+    for (let i = 0; i < this.world.crates.length; i++) this.world.crates[i].hp = s.C[i] === "1" ? 1 : 0;
     if (!s.me) return this.reset();
     const next = decodeBody(s.me);
     const old = this.body;
@@ -66,12 +67,14 @@ export class Predictor {
   }
 }
 
-export type ViewBullet = { id: number; x: number; z: number; vx: number; vz: number; owner: number };
-export type Sample = { tanks: NetTank[]; bullets: ViewBullet[]; crates: string; pickups: string; time: number };
+export type ViewBullet = { id: number; x: number; z: number; vx: number; vz: number; owner: number; kind: BulletKind };
+export type ViewZone = { id: number; x: number; z: number; r: number; f: number; owner: number };
+export type ViewPod = { id: number; x: number; z: number; a: number; hp: number; owner: number };
+export type Sample = { tanks: NetTank[]; bullets: ViewBullet[]; zones: ViewZone[]; pods: ViewPod[]; crates: string; pickups: string; time: number };
 
 const DELAY = 0.1;
 const unpackBullet = (b: SnapMsg["B"][number]): ViewBullet =>
-  ({ id: b[0], x: b[1] / 100, z: b[2] / 100, vx: b[3] / 10, vz: b[4] / 10, owner: b[5] });
+  ({ id: b[0], x: b[1] / 100, z: b[2] / 100, vx: b[3] / 10, vz: b[4] / 10, owner: b[5], kind: BULLET_KINDS[b[6]] });
 
 export class Interpolator {
   private snaps: { k: number; msg: SnapMsg; tanks: Map<number, NetTank>; bullets: Map<number, ViewBullet> }[] = [];
@@ -118,6 +121,12 @@ export class Interpolator {
       if (p) bullets.push({ ...t, x: p.x + (t.x - p.x) * f, z: p.z + (t.z - p.z) * f });
       else if (f > 0.5) bullets.push(t);
     }
-    return { tanks, bullets, crates: b.msg.C, pickups: b.msg.P, time: a.msg.r };
+    const near = f < 0.5 ? a.msg : b.msg;
+    return {
+      tanks, bullets,
+      zones: near.Z.map((z) => ({ id: z[0], x: z[1] / 100, z: z[2] / 100, r: z[3] / 100, f: z[4] / 100, owner: z[5] })),
+      pods: near.U.map((p) => ({ id: p[0], x: p[1] / 100, z: p[2] / 100, a: p[3] / 1000, hp: p[4], owner: p[5] })),
+      crates: b.msg.C, pickups: b.msg.P, time: a.msg.r,
+    };
   }
 }

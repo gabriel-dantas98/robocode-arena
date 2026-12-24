@@ -1,22 +1,21 @@
 /** Cena da partida: mapa, tanques, projéteis, câmera e efeitos por evento. */
 import {
-  BoxGeometry, BufferGeometry, CanvasTexture, CapsuleGeometry, Color, DirectionalLight, DynamicDrawUsage, Fog, Group,
-  HemisphereLight, IcosahedronGeometry, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial,
-  PerspectiveCamera, Plane, PlaneGeometry, Quaternion, Raycaster, RepeatWrapping, RingGeometry, Scene, SRGBColorSpace,
-  Vector2, Vector3,
+  BoxGeometry, BufferGeometry, CapsuleGeometry, Color, DirectionalLight, DynamicDrawUsage, EdgesGeometry, Fog, Group,
+  HemisphereLight, IcosahedronGeometry, InstancedMesh, LineBasicMaterial, LineSegments, Matrix4, Mesh, MeshBasicMaterial,
+  PerspectiveCamera, Plane, CircleGeometry, Quaternion, Raycaster, RingGeometry, Scene, Vector2, Vector3,
 } from "three";
-import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { CLASSES, MAPS, PICKUPS, TEAMS, type ClassId, type ModeId } from "../../shared/content";
+import { CLASSES, MAPS, PICKUPS, RULES, TEAMS, type ClassId, type MapId, type ModeId } from "../../shared/content";
 import { FLAG, type NetTank } from "../../shared/protocol";
-import type { SimEvent } from "../../shared/sim";
-import type { ViewBullet } from "../predict";
+import { concealed, inCloud, type BulletKind, type SimEvent } from "../../shared/sim";
+import type { ViewBullet, ViewPod, ViewZone } from "../predict";
 import type { Quality } from "./engine";
 import { Fx } from "./fx";
-import { buildPickup, buildTank, type TankModel } from "./models";
+import { buildPod, buildTank, type TankModel } from "./models";
+import { debrisOf, World3D } from "./world";
 
-export type ViewTank = NetTank & { name: string; color: string; team: number };
+export type ViewTank = NetTank & { name: string; color: string; team: number; /** Escondido de quem está assistindo. */ hidden?: boolean };
 export type ViewState = {
-  mode: ModeId; me: number; tanks: ViewTank[]; bullets: ViewBullet[]; crates: string; pickups: string;
+  mode: ModeId; me: number; tanks: ViewTank[]; bullets: ViewBullet[]; zones: ViewZone[]; pods: ViewPod[]; crates: string; pickups: string;
 };
 
 const MAX_BULLETS = 220;
@@ -24,21 +23,23 @@ const m4 = new Matrix4(), quat = new Quaternion(), v3 = new Vector3(), scl = new
 const UP = new Vector3(0, 1, 0), HIDDEN = new Matrix4().makeScale(0, 0, 0);
 const GROUND = new Plane(UP, -0.8);
 
-const canvas = (w: number, h: number, draw: (g: CanvasRenderingContext2D) => void) => {
-  const c = document.createElement("canvas");
-  c.width = w; c.height = h;
-  draw(c.getContext("2d")!);
-  const t = new CanvasTexture(c);
-  t.colorSpace = SRGBColorSpace;
-  t.anisotropy = 8;
-  return t;
-};
-/** Sequência fixa para o cenário ficar igual em toda carga. */
-const seeded = (s: number) => () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
+type ZoneEntry = { root: Group; fill: Mesh<BufferGeometry, MeshBasicMaterial>; block: Mesh; big: boolean };
+/** Comprimento e largura do projétil por tipo. */
+const SHAPE: Record<BulletKind, [number, number]> = { shot: [1, 1.1], poison: [0.7, 2], container: [0.6, 3], layer: [0.45, 1.3], alert: [0.7, 1.7], pod: [0.8, 0.9] };
+const TINT: Partial<Record<BulletKind, string>> = { poison: "#9dff3c", alert: "#ff4a2e" };
+
+/** Marca quem o jogador não pode ver. Aliados e o próprio nunca somem. */
+export function hide(map: MapId, tanks: ViewTank[], me: number): void {
+  const self = tanks.find((t) => t.id === me);
+  if (!self) return;
+  const friend = (t: ViewTank) => t.id === me || (t.team >= 0 && t.team === self.team);
+  const eyes = tanks.filter((t) => friend(t) && t.flags & FLAG.alive);
+  for (const t of tanks) t.hidden = !friend(t) && concealed(MAPS[map], t, { hide: !!(t.flags & FLAG.hide), reveal: !!(t.flags & FLAG.reveal) }, eyes);
+}
 
 type Entry = {
-  model: TankModel; cls: ClassId; color: string; marker: Mesh<BufferGeometry, MeshBasicMaterial> | null;
-  shell: Mesh<BufferGeometry, MeshBasicMaterial>; flash: number; recoil: number; tx: number; tz: number; lean: number; pop: number;
+  model: TankModel; cls: ClassId; level: number; color: string; marker: Mesh<BufferGeometry, MeshBasicMaterial> | null;
+  shell: Mesh<BufferGeometry, MeshBasicMaterial>; flash: number; recoil: number; tx: number; tz: number; lean: number; pop: number; air: number; grow: number;
 };
 
 export class ArenaView {
@@ -48,17 +49,19 @@ export class ArenaView {
   shakeScale = 1;
   flashScale = 1;
   private map = MAPS.datacenter;
+  private world!: World3D;
+  private zones = new Map<number, ZoneEntry>();
+  private pods = new Map<number, Group>();
   private tanks = new Map<number, Entry>();
   private bullets: InstancedMesh;
-  private crates: Mesh[] = [];
-  private pickups: Group[] = [];
-  private pads: MeshBasicMaterial[] = [];
   private sun = new DirectionalLight("#dfeaff", 2.6);
   private focus = new Vector3();
   private trauma = 0;
   private time = 0;
   private ray = new Raycaster();
   private smoke = 0;
+  /** Tanques que acabaram de subir de versão. */
+  private grown = new Set<number>();
 
   constructor() {
     this.scene.background = new Color("#070b10");
@@ -70,14 +73,22 @@ export class ArenaView {
     s.camera.left = -34; s.camera.right = 34; s.camera.top = 26; s.camera.bottom = -26; s.camera.far = 90;
     s.bias = -0.0006; s.normalBias = 0.04;
     this.scene.add(this.sun, this.sun.target);
-    this.buildFloor();
-    this.buildWalls();
-    this.buildProps();
+    this.setMap("datacenter");
     this.bullets = new InstancedMesh(new CapsuleGeometry(0.13, 1, 3, 8).rotateZ(Math.PI / 2), new MeshBasicMaterial({ toneMapped: false }), MAX_BULLETS);
     this.bullets.instanceMatrix.setUsage(DynamicDrawUsage);
     this.bullets.frustumCulled = false;
     for (let i = 0; i < MAX_BULLETS; i++) this.bullets.setColorAt(i, col.set("#fff"));
     this.scene.add(this.bullets);
+  }
+  get mapId() { return this.map.id; }
+  setMap(id: MapId) {
+    if (this.world?.id === id) return;
+    if (this.world) { this.scene.remove(this.world.group); this.world.dispose(); }
+    this.map = MAPS[id];
+    this.world = new World3D(id);
+    this.scene.add(this.world.group);
+    (this.scene.background as Color).set(this.world.sky);
+    this.scene.fog!.color.set(this.world.sky);
   }
   setQuality(q: Quality) {
     this.fx.density = q === "low" ? 0.4 : q === "medium" ? 0.8 : 1;
@@ -86,178 +97,14 @@ export class ArenaView {
     this.sun.shadow.map = null;
   }
 
-  // ───────────── cenário ─────────────
-
-  private buildFloor() {
-    const { hw, hd } = this.map, px = 24, rnd = seeded(77);
-    const tex = canvas(hw * 2 * px, hd * 2 * px, (g) => {
-      const W = hw * 2 * px, H = hd * 2 * px, tile = 2 * px;
-      g.fillStyle = "#1b232c";
-      g.fillRect(0, 0, W, H);
-      for (let z = 0; z < hd; z++) {
-        for (let x = 0; x < hw; x++) {
-          const l = 14 + rnd() * 3.5;
-          g.fillStyle = `hsl(210 22% ${l}%)`;
-          g.fillRect(x * tile + 1, z * tile + 1, tile - 2, tile - 2);
-          if (rnd() < 0.13) { // placa perfurada
-            g.fillStyle = "#0d1319";
-            for (let i = 0; i < 5; i++) for (let j = 0; j < 5; j++) g.fillRect(x * tile + 7 + i * 7.5, z * tile + 7 + j * 7.5, 4, 4);
-          }
-        }
-      }
-      const X = (v: number) => (v + hw) * px, Z = (v: number) => (v + hd) * px;
-      const line = (pts: number[][], color: string, w: number) => {
-        g.strokeStyle = color; g.lineWidth = w; g.beginPath();
-        pts.forEach(([x, z], i) => (i ? g.lineTo(X(x), Z(z)) : g.moveTo(X(x), Z(z))));
-        g.stroke();
-      };
-      // Cabos: teal do lado Main, laranja do lado Fork.
-      for (const [s, c] of [[-1, "47,224,200"], [1, "255,122,69"]] as const) {
-        for (const o of [0, 0.35, 0.7]) {
-          line([[s * 38.5, -26 + o], [s * (21 - o), -26 + o], [s * (21 - o), -8.6], [s * (17 - o), -8.6]], `rgba(${c},.38)`, 3);
-          line([[s * 38.5, 26 - o], [s * (21 - o), 26 - o], [s * (21 - o), 8.6], [s * (17 - o), 8.6]], `rgba(${c},.38)`, 3);
-        }
-        g.fillStyle = `rgba(${c},.16)`;
-        g.font = "800 150px Oxanium, sans-serif";
-        g.textAlign = "center"; g.textBaseline = "middle";
-        g.save();
-        g.translate(X(s * 36), Z(0));
-        g.rotate((s * -Math.PI) / 2);
-        g.fillText(s < 0 ? "MAIN" : "FORK", 0, 0);
-        g.restore();
-      }
-      g.strokeStyle = "rgba(210,225,240,.22)"; g.lineWidth = 5;
-      g.beginPath(); g.arc(X(0), Z(0), 3.1 * px, 0, 7); g.stroke();
-      g.setLineDash([26, 18]);
-      g.beginPath(); g.arc(X(0), Z(0), 8.6 * px, 0, 7); g.stroke();
-      g.setLineDash([]);
-      for (const b of this.map.walls) { // faixa de segurança em volta dos racks
-        g.strokeStyle = "rgba(255,196,84,.2)"; g.lineWidth = 6; g.setLineDash([14, 10]);
-        g.strokeRect(X(b.x - b.hw - 0.45), Z(b.z - b.hd - 0.45), (b.hw * 2 + 0.9) * px, (b.hd * 2 + 0.9) * px);
-      }
-    });
-    const floor = new Mesh(new PlaneGeometry(hw * 2, hd * 2), new MeshStandardMaterial({ map: tex, roughness: 0.62, metalness: 0.25 }));
-    floor.rotation.x = -Math.PI / 2;
-    floor.receiveShadow = true;
-    this.scene.add(floor);
-    const out = new Mesh(new PlaneGeometry(260, 220), new MeshStandardMaterial({ color: "#0b1016", roughness: 1 }));
-    out.rotation.x = -Math.PI / 2;
-    out.position.y = -0.4;
-    this.scene.add(out);
-  }
-
-  private buildWalls() {
-    const rnd = seeded(5), leds: [number, number, number, string][] = [];
-    const U = 128;
-    const front = (g: CanvasRenderingContext2D, light: boolean) => {
-      g.fillStyle = light ? "#000" : "#222c37";
-      g.fillRect(0, 0, U * 2, U * 2);
-      for (let k = 0; k < 8; k++) {
-        const y = k * 32;
-        if (!light) {
-          g.fillStyle = "#151c24"; g.fillRect(8, y + 3, U * 2 - 16, 26);
-          g.fillStyle = "#2c3946"; g.fillRect(8, y + 3, U * 2 - 16, 2);
-          g.fillStyle = "#0c1117";
-          for (let i = 0; i < 9; i++) g.fillRect(18 + i * 13, y + 11, 8, 12);
-        }
-      }
-      if (!leds.length) for (let k = 0; k < 8; k++) for (let i = 0; i < 7; i++)
-        if (rnd() < 0.62) leds.push([150 + i * 13, k * 32 + 13, rnd(), rnd() < 0.72 ? "#35f0d2" : rnd() < 0.6 ? "#ffb03a" : "#ff5a4a"]);
-      if (light) for (const [x, y, a, c] of leds) { g.globalAlpha = 0.45 + a * 0.55; g.fillStyle = c; g.fillRect(x, y, 6, 6); g.globalAlpha = 1; }
-    };
-    const map = canvas(U * 2, U * 2, (g) => front(g, false)), lit = canvas(U * 2, U * 2, (g) => front(g, true));
-    for (const t of [map, lit]) t.wrapS = t.wrapT = RepeatWrapping;
-    const side = new MeshStandardMaterial({ map, emissiveMap: lit, emissive: "#ffffff", emissiveIntensity: 2.4, roughness: 0.6, metalness: 0.5 });
-    const cap = new MeshStandardMaterial({ color: "#2f3c49", roughness: 0.5, metalness: 0.55 });
-    const sides: BufferGeometry[] = [], tops: BufferGeometry[] = [], edges: Record<string, BufferGeometry[]> = { a: [], b: [], n: [] };
-    const box = (w: number, h: number, d: number, x: number, y: number, z: number) => new BoxGeometry(w, h, d).translate(x, y, z);
-    for (const b of this.map.walls) {
-      const w = b.hw * 2, d = b.hd * 2;
-      const g = new BoxGeometry(w, b.h, d);
-      const uv = g.attributes.uv;
-      for (let i = 0; i < uv.count; i++) {
-        const face = Math.floor(i / 4), len = face < 2 ? d : w;
-        uv.setXY(i, uv.getX(i) * Math.max(1, Math.round(len / 2)), uv.getY(i) * (b.h / 2));
-      }
-      sides.push(g.translate(b.x, b.h / 2, b.z));
-      tops.push(box(w - 0.24, 0.14, d - 0.24, b.x, b.h + 0.02, b.z));
-      if (w > 3 || d > 3) { // dutos sobre os racks longos
-        const n = Math.floor(Math.max(w, d) / 2);
-        for (let i = 0; i < n; i++) {
-          const o = (i + 0.5) * (Math.max(w, d) / n) - Math.max(w, d) / 2;
-          tops.push(box(0.8, 0.16, 0.8, b.x + (w > d ? o : 0), b.h + 0.14, b.z + (w > d ? 0 : o)));
-        }
-      }
-      const e = 0.09, y = b.h + 0.05, k = edges[b.x < -9 ? "a" : b.x > 9 ? "b" : "n"];
-      k.push(box(w, e, e, b.x, y, b.z - b.hd), box(w, e, e, b.x, y, b.z + b.hd), box(e, e, d, b.x - b.hw, y, b.z), box(e, e, d, b.x + b.hw, y, b.z));
-    }
-    // Mureta externa
-    const { hw, hd } = this.map;
-    for (const s of [-1, 1]) {
-      tops.push(box(hw * 2 + 2, 1.1, 1, 0, 0.55, s * (hd + 0.5)), box(1, 1.1, hd * 2, s * (hw + 0.5), 0.55, 0));
-      edges.n.push(box(hw * 2, 0.1, 0.1, 0, 1.12, s * hd));
-      edges[s < 0 ? "a" : "b"].push(box(0.1, 0.1, hd * 2, s * hw, 1.12, 0));
-    }
-    const add = (list: BufferGeometry[], mat: MeshStandardMaterial | MeshBasicMaterial, shadow: boolean) => {
-      const m = new Mesh(mergeGeometries(list), mat);
-      m.castShadow = m.receiveShadow = shadow;
-      this.scene.add(m);
-    };
-    add(sides, side, true);
-    add(tops, cap, true);
-    const neon = (c: string, k: number) => new MeshBasicMaterial({ color: new Color(c).multiplyScalar(k), toneMapped: false });
-    add(edges.a, neon(TEAMS[0].color, 1.5), false);
-    add(edges.b, neon(TEAMS[1].color, 1.7), false);
-    add(edges.n, neon("#a9c4e0", 0.9), false);
-
-    // Fileiras de racks ao redor, só para dar escala.
-    const far = new InstancedMesh(new BoxGeometry(1, 1, 1).translate(0, 0.5, 0), side, 130);
-    let i = 0;
-    for (let z = -46; z <= 46 && i < 130; z += 7) for (let x = -70; x <= 70 && i < 130; x += 9) {
-      if (Math.abs(x) < hw + 5 && Math.abs(z) < hd + 5) continue;
-      far.setMatrixAt(i++, m4.compose(v3.set(x, -0.4, z), quat.identity(), scl.set(6, 2.5 + rnd() * 5, 2)));
-    }
-    far.count = i;
-    this.scene.add(far);
-  }
-
-  private buildProps() {
-    const tex = canvas(128, 128, (g) => {
-      g.fillStyle = "#8a5a2c"; g.fillRect(0, 0, 128, 128);
-      g.fillStyle = "#a06a36"; g.fillRect(8, 8, 112, 112);
-      g.fillStyle = "#e9c48a"; g.fillRect(56, 0, 16, 128);
-      g.fillStyle = "#2a1a0c"; g.fillRect(16, 84, 30, 22);
-      g.fillStyle = "#f4e3c4"; g.fillRect(82, 18, 28, 20);
-    });
-    const mat = new MeshStandardMaterial({ map: tex, roughness: 0.85 });
-    for (const c of this.map.crates) {
-      const m = new Mesh(new BoxGeometry(c.hw * 2 - 0.06, c.h, c.hd * 2 - 0.06), mat);
-      m.position.set(c.x, c.h / 2, c.z);
-      m.castShadow = m.receiveShadow = true;
-      this.crates.push(m);
-      this.scene.add(m);
-    }
-    for (const p of this.map.pickups) {
-      const g = buildPickup(p.kind, PICKUPS[p.kind].color);
-      g.position.set(p.x, 1.3, p.z);
-      this.pickups.push(g);
-      const pad = new MeshBasicMaterial({ color: PICKUPS[p.kind].color, transparent: true, opacity: 0.5, depthWrite: false });
-      const ring = new Mesh(new RingGeometry(1, 1.16, 32), pad);
-      ring.rotation.x = -Math.PI / 2;
-      ring.position.set(p.x, 0.04, p.z);
-      this.pads.push(pad);
-      this.scene.add(g, ring);
-    }
-  }
-
   // ───────────── por quadro ─────────────
 
   private entry(t: ViewTank, mode: ModeId, me: number): Entry {
     let e = this.tanks.get(t.id);
     const color = mode === "teams" ? TEAMS[t.team]?.color ?? t.color : t.color;
-    if (e && (e.cls !== t.cls || e.color !== color)) { this.drop(t.id); e = undefined; }
+    if (e && (e.cls !== t.cls || e.level !== t.level || e.color !== color)) { this.drop(t.id); e = undefined; }
     if (e) return e;
-    const model = buildTank(t.cls, color), r = CLASSES[t.cls].radius;
+    const model = buildTank(t.cls, color, t.level), r = CLASSES[t.cls].radius;
     let marker: Entry["marker"] = null;
     if (mode === "teams" || t.id === me) {
       // Círculo para Main e losango para Fork: o time não depende só da cor.
@@ -274,7 +121,8 @@ export class ArenaView {
     shell.position.y = 0.6;
     model.root.add(shell);
     this.scene.add(model.root);
-    e = { model, cls: t.cls, color, marker, shell, flash: 0, recoil: 0, tx: t.x, tz: t.z, lean: 0, pop: 0 };
+    e = { model, cls: t.cls, level: t.level, color, marker, shell, flash: 0, recoil: 0, tx: t.x, tz: t.z, lean: 0, pop: 1, air: 0, grow: this.grown.has(t.id) ? 1 : 0 };
+    this.grown.delete(t.id);
     this.tanks.set(t.id, e);
     return e;
   }
@@ -289,6 +137,9 @@ export class ArenaView {
   }
   clear() {
     for (const id of [...this.tanks.keys()]) this.drop(id);
+    for (const [id, z] of this.zones) this.dropZone(id, z);
+    for (const [id, p] of this.pods) { this.scene.remove(p); this.pods.delete(id); }
+    this.grown.clear();
     this.fx.clear();
     this.trauma = 0;
   }
@@ -303,11 +154,15 @@ export class ArenaView {
       seen.add(t.id);
       const e = this.entry(t, v.mode, v.me), { model } = e;
       const alive = !!(t.flags & FLAG.alive);
-      model.root.visible = alive;
-      if (!alive) { e.pop = 0; e.tx = t.x; e.tz = t.z; continue; }
+      model.root.visible = alive && !t.hidden;
+      if (!alive || t.hidden) { e.pop = alive ? 1 : 0; e.tx = t.x; e.tz = t.z; continue; }
       e.pop = Math.min(1, e.pop + dt * 5);
-      model.root.scale.setScalar(0.4 + 0.6 * (1 - (1 - e.pop) ** 3));
-      model.root.position.set(t.x, 0, t.z);
+      e.grow = Math.max(0, e.grow - dt * 1.6);
+      model.root.scale.setScalar((0.4 + 0.6 * (1 - (1 - e.pop) ** 3)) * (1 + (t.level - 1) * 0.05) * (1 + Math.sin(e.grow * Math.PI) * 0.45));
+      // Salto do Python: sobe e desce ao longo do tempo de voo.
+      e.air = t.flags & FLAG.leap ? Math.min(1, e.air + dt / RULES.leapTime) : 0;
+      model.root.position.set(t.x, Math.sin(e.air * Math.PI) * 5, t.z);
+      model.ghost(!!(t.flags & FLAG.hide) || inCloud(this.map, t));
       model.body.rotation.y = -t.body;
       model.turret.rotation.y = -t.turret;
       const fwd = t.vx * Math.cos(t.body) + t.vz * Math.sin(t.body);
@@ -323,8 +178,8 @@ export class ArenaView {
       const c = CLASSES[t.cls];
       const s = e.shell.material;
       e.shell.visible = true;
-      if (t.flags & FLAG.armor) { s.color.set("#ffb347").multiplyScalar(1.8); s.opacity = 0.75; }
-      else if (t.shield > 0) { s.color.set("#4cb5ff").multiplyScalar(1.8); s.opacity = 0.25 + (t.shield / 50) * 0.45; }
+      if (t.flags & FLAG.own) { s.color.set(c.accent).multiplyScalar(2.2); s.opacity = 0.6 + Math.sin(this.time * 18) * 0.3; }
+      else if (t.shield > 0) { s.color.set("#4cb5ff").multiplyScalar(1.8); s.opacity = 0.25 + Math.min(1, t.shield / 60) * 0.45; }
       else if (t.flags & FLAG.prot) { s.color.set("#ffffff"); s.opacity = 0.3 + Math.sin(this.time * 14) * 0.2; }
       else e.shell.visible = false;
       e.shell.rotation.y += dt * 1.5;
@@ -335,7 +190,10 @@ export class ArenaView {
         const w = c.radius * 0.74;
         if (!jump) for (const q of [-1, 1]) this.fx.track(t.x - Math.sin(t.body) * w * q, t.z + Math.cos(t.body) * w * q, t.body);
       }
-      if (puff && t.hp < c.hp * 0.35) this.fx.burst({ x: t.x, y: 1, z: t.z, n: 1, color: "#59636e", speed: 0.6, up: 2.6, size: 0.34, life: 0.9, gravity: -1 });
+      if (puff && t.hp < c.hp * 0.3 && !(t.flags & FLAG.hide)) this.fx.burst({ x: t.x, y: 1, z: t.z, n: 1, color: "#59636e", speed: 0.6, up: 2.6, size: 0.34, life: 0.9, gravity: -1 });
+      if (puff && t.flags & FLAG.poison) this.fx.burst({ x: t.x, y: 1, z: t.z, n: 2, color: "#9dff3c", glow: 1.3, speed: 1.4, up: 2.5, size: 0.2, life: 0.5, gravity: 2 });
+      if (puff && t.flags & FLAG.cold) this.fx.burst({ x: t.x, y: 1.2, z: t.z, n: 1, color: c.accent, glow: 2.4, speed: 1.2, up: 1.5, size: 0.14, life: 0.45, gravity: -2 });
+      if (puff && t.level >= 4) this.fx.burst({ x: t.x, y: 1.6, z: t.z, n: 1, color: c.accent, glow: 2.2, speed: 1, up: 3.4, size: 0.13, life: 0.7, gravity: 0 });
       if (puff && t.flags & FLAG.over) this.fx.burst({ x: t.x, y: 0.9, z: t.z, n: 1, color: "#ffd93d", glow: 2, speed: 2, up: 3, size: 0.12, life: 0.4 });
       if (t.flags & FLAG.dash) this.fx.burst({ x: t.x, y: 0.4, z: t.z, n: 2, color: e.color, glow: 1.8, speed: 1.5, up: 1, size: 0.3, life: 0.28, gravity: 0 });
     }
@@ -344,25 +202,75 @@ export class ArenaView {
     let n = 0;
     for (const b of v.bullets) {
       if (n >= MAX_BULLETS) break;
-      const speed = Math.hypot(b.vx, b.vz), owner = this.tanks.get(b.owner);
-      const heavy = owner?.cls === "techdebt" ? 1.7 : owner?.cls === "segfault" ? 0.9 : 1.15;
+      const speed = Math.hypot(b.vx, b.vz), owner = this.tanks.get(b.owner), [len, wide] = SHAPE[b.kind];
       quat.setFromAxisAngle(UP, -Math.atan2(b.vz, b.vx));
-      this.bullets.setMatrixAt(n, m4.compose(v3.set(b.x, 0.9, b.z), quat, scl.set(0.35 + speed * 0.018, heavy, heavy)));
-      this.bullets.setColorAt(n++, col.set(owner?.color ?? "#ffffff").lerp(WHITE, 0.05).multiplyScalar(2.3));
+      this.bullets.setMatrixAt(n, m4.compose(v3.set(b.x, 0.9, b.z), quat, scl.set((0.35 + speed * 0.018) * len, wide, wide)));
+      this.bullets.setColorAt(n++, col.set(TINT[b.kind] ?? owner?.color ?? "#ffffff").lerp(WHITE, 0.05).multiplyScalar(2.3));
     }
     for (let i = n; i < this.bullets.count; i++) this.bullets.setMatrixAt(i, HIDDEN);
     this.bullets.instanceMatrix.needsUpdate = true;
     this.bullets.instanceColor!.needsUpdate = true;
 
-    this.crates.forEach((m, i) => { m.visible = v.crates[i] !== "0"; });
-    this.pickups.forEach((g, i) => {
-      const on = v.pickups[i] !== "0";
-      g.visible = on;
-      g.rotation.y = this.time * 1.8;
-      g.position.y = 1.35 + Math.sin(this.time * 2.4 + i) * 0.16;
-      this.pads[i].opacity = on ? 0.6 : 0.14;
-    });
+    this.drawZones(v);
+    this.drawPods(v);
+    this.world.update(this.time, v.crates, v.pickups);
     this.fx.update(dt);
+  }
+
+  /** Área marcada: o anel fecha e o bloco cai até a hora de explodir. */
+  private drawZones(v: ViewState) {
+    const seen = new Set<number>();
+    for (const z of v.zones) {
+      seen.add(z.id);
+      let e = this.zones.get(z.id);
+      if (!e) {
+        const c = this.tanks.get(z.owner)?.color ?? "#a67cff", root = new Group(), big = z.r > 4;
+        const flat = (geo: BufferGeometry, opacity: number) => {
+          const m = new Mesh(geo, new MeshBasicMaterial({ color: c, transparent: true, opacity, depthWrite: false, toneMapped: false }));
+          m.rotation.x = -Math.PI / 2;
+          root.add(m);
+          return m;
+        };
+        flat(new RingGeometry(z.r - 0.14, z.r, 48), 0.95);
+        const fill = flat(new CircleGeometry(z.r, 48), 0.28);
+        const s = big ? 1.1 : 0.7, geo = new BoxGeometry(s, s, s);
+        const block = new Mesh(geo, new MeshBasicMaterial({ color: new Color(c).multiplyScalar(1.3), toneMapped: false }));
+        block.add(new LineSegments(new EdgesGeometry(geo), new LineBasicMaterial({ color: "#ffffff" })));
+        if (big) for (let i = 1; i < 5; i++) { const k = block.clone(); const a = (i / 4) * Math.PI * 2; k.position.set(Math.cos(a) * z.r * 0.6, i * 0.8, Math.sin(a) * z.r * 0.6); block.add(k); }
+        root.add(block);
+        root.position.set(z.x, 0.07, z.z);
+        this.scene.add(root);
+        this.zones.set(z.id, (e = { root, fill, block, big }));
+      }
+      e.fill.scale.setScalar(Math.max(0.02, 1 - z.f));
+      e.block.position.y = 0.6 + z.f * (e.big ? 16 : 9);
+      e.block.rotation.set(z.f * 4, z.f * 5, 0);
+    }
+    for (const [id, z] of this.zones) if (!seen.has(id)) this.dropZone(id, z);
+  }
+  private dropZone(id: number, z: ZoneEntry) {
+    this.scene.remove(z.root);
+    z.root.traverse((o) => { if (o instanceof Mesh || o instanceof LineSegments) { o.geometry.dispose(); (o.material as MeshBasicMaterial).dispose(); } });
+    this.zones.delete(id);
+  }
+  private drawPods(v: ViewState) {
+    const seen = new Set<number>();
+    for (const p of v.pods) {
+      seen.add(p.id);
+      let g = this.pods.get(p.id);
+      if (!g) {
+        g = buildPod(this.tanks.get(p.owner)?.color ?? "#6f9bff");
+        this.pods.set(p.id, g);
+        this.scene.add(g);
+      }
+      g.position.set(p.x, Math.sin(this.time * 3 + p.id) * 0.05, p.z);
+      g.rotation.y = -p.a;
+    }
+    for (const [id, g] of this.pods) if (!seen.has(id)) {
+      this.scene.remove(g);
+      g.traverse((o) => { if (o instanceof Mesh) o.geometry.dispose(); });
+      this.pods.delete(id);
+    }
   }
 
   /** Câmera de jogo: segue o ponto, com antecipação na direção da mira. */
@@ -416,9 +324,10 @@ export class ArenaView {
         const r = t ? CLASSES[t.cls].radius + 0.9 : 1.6;
         const x = e.x + Math.cos(e.a) * r, z = e.z + Math.sin(e.a) * r;
         if (t) t.recoil = 1;
-        fx.burst({ x, y: 0.9, z, n: 5 * e.n, color: color(e.id), glow: 2.6, speed: 9, up: 1.2, size: 0.2, life: 0.18, dir: e.a, spread: 0.7, gravity: 0 });
-        light(x, z, color(e.id), t?.cls === "segfault" ? 26 : 60);
-        if (e.id === me) this.shake(t?.cls === "segfault" ? 0.1 : t?.cls === "techdebt" ? 0.26 : 0.3);
+        fx.burst({ x, y: 0.9, z, n: 6, color: color(e.id), glow: 2.6, speed: 9, up: 1.2, size: 0.2, life: 0.18, dir: e.a, spread: 0.7, gravity: 0 });
+        const kick = t ? CLASSES[t.cls].attack.damage * CLASSES[t.cls].attack.pellets : 20;
+        light(x, z, color(e.id), 20 + kick);
+        if (e.id === me) this.shake(0.06 + kick * 0.005);
         break;
       }
       case "bounce": fx.burst({ x: e.x, z: e.z, n: 6, color: "#cfe6ff", glow: 2, speed: 7, up: 2, size: 0.1, life: 0.25 }); break;
@@ -444,16 +353,35 @@ export class ArenaView {
         break;
       }
       case "dash": fx.ring(e.x, e.z, 2.2, color(e.id), 0.3); break;
-      case "tp":
-        for (const [x, z] of [[e.x, e.z], [e.x2, e.z2]]) {
-          fx.ring(x, z, 2.8, color(e.id), 0.42);
-          fx.burst({ x, z, n: 20, color: color(e.id), glow: 2.4, speed: 5, up: 7, size: 0.18, life: 0.5, gravity: 4 });
-          light(x, z, color(e.id), 90, 0.2);
-        }
+      case "super": {
+        const c = this.tanks.get(e.id)?.cls, tint = c ? CLASSES[c].accent : color(e.id);
+        fx.ring(e.x, e.z, c === "docker" ? RULES.composeRange : 4, tint, 0.55);
+        fx.ring(e.x, e.z, 2.4, color(e.id), 0.4);
+        fx.burst({ x: e.x, z: e.z, n: 26, color: tint, glow: 2.4, speed: 8, up: 8, size: 0.2, life: 0.6, gravity: 6 });
+        light(e.x, e.z, tint, 160, 0.3);
+        if (e.id === me) this.shake(0.35);
         break;
-      case "ability": {
+      }
+      case "blast": {
+        const c = color(e.by), big = e.r > 3.2;
+        fx.ring(e.x, e.z, e.r * 1.25, c, 0.4);
+        fx.burst({ x: e.x, z: e.z, n: big ? 46 : 20, color: "#ffc46b", glow: 2.8, speed: e.r * 3, up: big ? 10 : 6, size: big ? 0.4 : 0.26, life: 0.55 });
+        fx.burst({ x: e.x, z: e.z, n: big ? 24 : 10, color: c, glow: 1.5, speed: e.r * 2.4, up: 7, size: 0.32, life: 0.8, gravity: 18 });
+        light(e.x, e.z, c, big ? 380 : 140, 0.26);
+        fx.burn(e.x, e.z, e.r * 0.7);
+        this.shake(Math.max(0, (big ? 0.8 : 0.3) - Math.hypot(e.x - this.focus.x, e.z - this.focus.z) * 0.022));
+        break;
+      }
+      case "own": fx.ring(e.x, e.z, 1.6, "#ffb347", 0.25); fx.burst({ x: e.x, z: e.z, n: 10, color: "#ffb347", glow: 2.6, speed: 9, up: 3, size: 0.14, life: 0.3 }); break;
+      case "pod": fx.ring(e.x, e.z, 1.6, "#6f9bff", 0.35); fx.burst({ x: e.x, z: e.z, n: 14, color: "#6f9bff", glow: 1.8, speed: 5, up: e.up ? 6 : 4, size: 0.2, life: 0.5 }); break;
+      case "level": {
         const t = this.tanks.get(e.id);
-        if (t) fx.ring(t.model.root.position.x, t.model.root.position.z, 3, t.color, 0.45);
+        this.grown.add(e.id);
+        if (!t || !t.model.root.visible) break;
+        const { x, z } = t.model.root.position, c = CLASSES[t.cls].accent;
+        for (const [r, l] of [[3, 0.4], [4.6, 0.6], [6.2, 0.8]]) fx.ring(x, z, r, c, l);
+        fx.burst({ x, z, n: 44, color: c, glow: 2.6, speed: 4, up: 15, size: 0.24, life: 1, gravity: 9 });
+        light(x, z, c, 240, 0.5);
         break;
       }
       case "pickup": {
@@ -464,7 +392,7 @@ export class ArenaView {
       }
       case "crate": {
         const c = this.map.crates[e.i];
-        fx.burst({ x: c.x, z: c.z, n: 26, color: "#a06a36", speed: 8, up: 8, size: 0.4, life: 0.9, gravity: 20 });
+        fx.burst({ x: c.x, z: c.z, n: 26, color: debrisOf(this.map.id), speed: 8, up: 8, size: 0.4, life: 0.9, gravity: 20 });
         this.shake(Math.max(0, 0.3 - Math.hypot(c.x - this.focus.x, c.z - this.focus.z) * 0.02));
         break;
       }

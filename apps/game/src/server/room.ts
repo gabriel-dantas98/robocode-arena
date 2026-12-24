@@ -1,7 +1,7 @@
 /** Uma sala: jogadores, bots, fases e a partida em andamento. Não conhece HTTP nem WebSocket. */
 import { Bot } from "../shared/bots";
 import {
-  BOT_NAMES, CLASS_IDS, COLORS, DT, MAX_TANKS,
+  BOT_NAMES, CLASS_IDS, COLORS, DT, MAP_IDS, MAX_TANKS, type MapId,
 } from "../shared/content";
 import {
   encodeBody, encodeScores, encodeShared,
@@ -30,6 +30,7 @@ export class Room {
   members = new Map<number, Member>();
   bots = new Map<number, BotEntry>();
   state: State | null = null;
+  private arena: MapId = "datacenter";
   private stand = new Map<number, Bot>();
   private nextId = 1;
   private clock = 0;
@@ -170,8 +171,11 @@ export class Room {
   start() {
     this.bots.clear();
     this.stand.clear();
+    // O sorteio não repete o mapa anterior.
+    const pool = MAP_IDS.filter((m) => m !== this.arena);
+    this.arena = this.cfg.map === "random" ? pool[Math.floor(Math.random() * pool.length)] : this.cfg.map;
     const s = createState({
-      mode: this.cfg.mode, seed: (Math.random() * 2 ** 32) >>> 0, duration: this.opts.matchSeconds,
+      map: this.arena, mode: this.cfg.mode, seed: (Math.random() * 2 ** 32) >>> 0, duration: this.opts.matchSeconds,
     });
     while (this.members.size + this.bots.size < this.target()) this.addBot(this.smallTeam());
     this.balance();
@@ -291,7 +295,7 @@ export class Room {
       const p = info.get(t.id)!;
       return {
         id: t.id, name: p.name, color: p.color, cls: t.cls, bot: p.bot, team: t.team, score: t.score, kills: t.kills,
-        deaths: t.deaths, assists: t.assists, dealt: Math.round(t.dealt), streak: t.bestStreak,
+        deaths: t.deaths, assists: t.assists, dealt: Math.round(t.dealt), streak: t.bestStreak, level: t.level,
         accuracy: t.shots ? Math.min(1, t.hits / t.shots) : 0,
       };
     };
@@ -310,7 +314,7 @@ export class Room {
       members.push({ id: m.id, name: m.name, color: m.color, cls: m.cls, team: m.team, ready: m.ready, bot: false, on: !!m.conn });
     for (const b of this.bots.values())
       members.push({ id: b.id, name: b.name, color: b.color, cls: b.cls, team: b.team, ready: true, bot: true, on: true });
-    this.broadcast({ t: "room", code: this.code, phase: this.phase, owner: this.owner, ...this.cfg, members });
+    this.broadcast({ t: "room", code: this.code, phase: this.phase, owner: this.owner, arena: this.arena, ...this.cfg, members });
   }
 }
 

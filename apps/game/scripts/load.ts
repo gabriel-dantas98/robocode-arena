@@ -1,5 +1,6 @@
 /** Carga: 40 clientes em 4 salas. Uso: bun scripts/load.ts [url] [segundos] */
 import { encodeInput, PROTOCOL } from "../src/shared/protocol";
+import { CLASS_IDS } from "../src/shared/content";
 import { idleInput } from "../src/shared/sim";
 
 const url = process.argv[2] ?? "http://127.0.0.1:7620", seconds = Number(process.argv[3] ?? 60);
@@ -26,7 +27,7 @@ async function client(n: number) {
       if (last) { gaps.push(now - last); worstGap = Math.max(worstGap, now - last); }
       last = now;
     };
-    s.send(JSON.stringify({ t: "hello", v: PROTOCOL, do: codes[room] ? "join" : "create", code: codes[room] ?? "", token: "", me: { name: `Carga ${n}`, color: "#ff5964", cls: ["segfault", "stackoverflow", "techdebt"][n % 3] } }));
+    s.send(JSON.stringify({ t: "hello", v: PROTOCOL, do: codes[room] ? "join" : "create", code: codes[room] ?? "", token: "", me: { name: `Carga ${n}`, color: "#ff5964", cls: CLASS_IDS[n % CLASS_IDS.length] } }));
   });
   if (n % 10 === 0) { owner = true; s.send(JSON.stringify({ t: "cfg", cfg: { fill: 12, mode: room % 2 ? "teams" : "ffa" } })); }
   setInterval(() => {
