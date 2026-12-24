@@ -21,6 +21,8 @@ export class Net {
   private pinger = 0;
   private lostAt = 0;
   private timer = 0;
+  private turn = 0;
+  private waitTill = 0;
 
   constructor(private readonly h: Handlers) {
     // `pagehide` cobre fechar e recarregar; o token na sessão permite voltar.
@@ -38,6 +40,19 @@ export class Net {
     this.drop();
     this.lostAt = 0;
     this.open(hello, me, token);
+  }
+  /**
+   * Versões diferentes. Se há página nova, recarrega. Se a página já é a nova, uma publicação está terminando
+   * e o servidor troca em instantes: tenta de novo antes de incomodar quem joga.
+   */
+  private async outdated(hello: Hello, me: Profile, token: string, m: ServerMsg) {
+    const turn = ++this.turn, own = [...document.scripts].map((s) => s.getAttribute("src") ?? "").find((s) => s.includes("assets/index-"));
+    if (!this.waitTill) this.waitTill = performance.now() + 40_000;
+    const page = await fetch("/", { cache: "no-store" }).then((r) => (r.ok ? r.text() : ""), () => "");
+    if (turn !== this.turn) return;
+    if (own && page.includes("assets/index-") && !page.includes(own)) return location.reload();
+    if (performance.now() > this.waitTill) { this.waitTill = 0; return this.h.message(m); }
+    this.timer = window.setTimeout(() => this.open(hello, me, token), 2000);
   }
   private open(hello: Hello, me: Profile, token: string) {
     const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws/game`);
@@ -58,6 +73,7 @@ export class Net {
         try { sessionStorage.setItem(KEY, JSON.stringify(this.session)); } catch { /* modo privado */ }
       }
       if (m.t === "bye") { final = m.why === "shutdown" ? "restart" : m.why; return; }
+      if (m.t === "err" && m.code === "version" && !this.lostAt) { this.ws = null; ws.close(); void this.outdated(hello, me, token, m); return; }
       if (m.t === "err" && this.lostAt) { final = "gone"; ws.close(); return; }
       this.h.message(m);
     };
@@ -79,6 +95,8 @@ export class Net {
     try { sessionStorage.removeItem(KEY); } catch { /* modo privado */ }
   }
   private drop() {
+    this.turn++;
+    this.waitTill = 0;
     clearTimeout(this.timer);
     const ws = this.ws;
     this.ws = null;

@@ -14,6 +14,7 @@ export type HudFrame = {
 };
 const clock = (s: number) => { const t = Math.max(0, Math.ceil(s)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`; };
 
+const STREAKS: Record<number, string> = { 3: "Autoscaling", 5: "Alta disponibilidade", 8: "99,9% de uptime", 12: "99,999% de uptime" };
 export class Hud {
   private cache = new Map<string, unknown>();
   private timer = el("div", { cls: "timer", "data-testid": "timer" });
@@ -67,7 +68,7 @@ export class Hud {
     this.banner.className = "banner";
     this.scores = [];
     this.killer = { error: "", by: "" };
-    this.falls.clear();
+    this.falls.clear(); this.streak = 0;
   }
   setPeople(p: Map<number, PublicMember>, mode: ModeId) { this.people = p; this.mode = mode; this.drawBoard(); }
   setScores(s: ScoreRow[]) { this.scores = s; this.drawBoard(); }
@@ -218,7 +219,9 @@ export class Hud {
     }
   }
 
-  kill(e: { id: number; by: number; as: number[]; x: number; z: number; head?: boolean }, me: number, tech = this.people.get(e.by)?.cls) {
+  private streak = 0;
+  /** Devolve se a queda fechou um marco de sequência do próprio jogador. */
+  kill(e: { id: number; by: number; as: number[]; x: number; z: number; head?: boolean }, me: number, tech = this.people.get(e.by)?.cls): boolean {
     const { id, by } = e, who = (n: number) => this.people.get(n)?.name ?? "?";
     const name = (n: number) => {
       const p = this.people.get(n);
@@ -235,6 +238,14 @@ export class Hud {
     if (id === me) this.killer = { error, by: alone ? "" : `${who(by)} derrubou você. ` };
     if (by === me && id !== me) this.pop(error, who(id), "down");
     else if (e.as.includes(me)) this.pop("Assistência");
+    // Sequência sem cair: cada marco é anunciado e tem som próprio.
+    if (id === me) this.streak = 0;
+    else if (by === me) {
+      const mark = STREAKS[++this.streak];
+      if (mark) this.pop(mark, `${this.streak} sem cair`, "up");
+      return !!mark;
+    }
+    return false;
   }
   private pop(text: string, small = "", cls = "") {
     const p = el("p", { cls: `pop ${cls}` }, text, small && el("small", {}, small));

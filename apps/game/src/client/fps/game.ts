@@ -216,7 +216,7 @@ export class FpsGame {
       case "kill":
         s.boom(e.x, e.z);
         if (e.id !== me) v.wreck(e.x, e.y, e.z, color(e.id));
-        hud.kill(e, me, WEAPON_IDS[e.w]);
+        if (hud.kill(e, me, WEAPON_IDS[e.w])) s.levelUp();
         if (e.by === me) { s.frag(); this.hud.hit(e.head, true); }
         break;
       case "dash": s.dash(e.x, e.z); if (e.id !== me) v.puff(e.x, e.y, e.z, color(e.id)); break;

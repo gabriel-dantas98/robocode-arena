@@ -42,11 +42,12 @@ export const FPS_THEMES: Record<FpsMapId, FpsTheme> = {
   cluster: {
     tex: {
       wall: tile(256, (g) => {
-        panel(g, 256, "#5b78b4", "#38507f");
-        g.fillStyle = "#6c8bc9"; g.fillRect(10, 10, 236, 112); g.fillStyle = "#4f6aa3"; g.fillRect(10, 134, 236, 112);
-        g.fillStyle = "#b9d0ff"; g.fillRect(10, 119, 236, 7);
-        g.fillStyle = "#38507f"; for (let i = 0; i < 5; i++) g.fillRect(26, 156 + i * 14, 70, 6);
-        helm(g, 196, 190, 30, "#86a5e2", 5);
+        // Neutra de propósito: quem tem cor viva são os robôs, as armas e os pods.
+        panel(g, 256, "#8b97aa", "#626f84");
+        g.fillStyle = "#a1adbf"; g.fillRect(10, 10, 236, 112); g.fillStyle = "#7c889c"; g.fillRect(10, 134, 236, 112);
+        g.fillStyle = "#d3deee"; g.fillRect(10, 119, 236, 7);
+        g.fillStyle = "#626f84"; for (let i = 0; i < 5; i++) g.fillRect(26, 156 + i * 14, 70, 6);
+        helm(g, 196, 190, 30, "#aab6c8", 5);
       }),
       deck: tile(256, (g) => {
         panel(g, 256, "#a5b6d2", "#7488aa");
@@ -79,7 +80,7 @@ export const FPS_THEMES: Record<FpsMapId, FpsTheme> = {
       for (let i = 0; i < 70; i++) { g.fillStyle = `rgba(255,255,255,${0.15 + r() * 0.4})`; g.fillRect(r() * 1024, r() * 190, 2, 2); }
       for (let i = 0; i < 4; i++) helm(g, 128 + i * 256, 150, 56, "rgba(190,212,255,.30)", 8);
     },
-    trim: CYAN, label: "#eaf1ff", ground: "#1a2c55",
+    trim: CYAN, label: "#ffffff", ground: "#1a2c55",
     fog: ["#a9c8ff", 45, 190], hemi: ["#eaf2ff", "#8394b8", 2.3], sun: ["#fff4e0", 2.7, -18, 34, 12],
   },
   // Fim de tarde, azul-tinta e laranja.

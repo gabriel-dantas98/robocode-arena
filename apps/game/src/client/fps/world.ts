@@ -3,19 +3,38 @@ import { AdditiveBlending, BackSide, BoxGeometry, BufferAttribute, CylinderGeome
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { WEAPONS, type FpsMap, type Solid } from "../../shared/fps/content";
 import { ENDING, nodeAt, PENDING, startPods, UP, VAGO } from "../../shared/fps/pods";
+import { castWorld } from "../../shared/fps/sim";
 import { canvas, font, seeded } from "../render/world";
 import { FPS_THEMES } from "./themes";
 import { buildGun, type Gun } from "./models";
 
-/** Caixa com a textura repetida por tamanho. Logotipos (`whole`) nunca são cortados na borda. */
-function block(s: Solid, tile: number, whole: boolean): BufferGeometry {
-  const w = s.x1 - s.x0, h = s.y1 - s.y0, d = s.z1 - s.z0, g = new BoxGeometry(w, h, d), uv = g.attributes.uv as BufferAttribute;
+/** Caixa com a textura repetida por tamanho. Logotipos (`whole`) nunca são cortados na borda. `cut` divide as faces a cada tantos metros. */
+function block(s: Solid, tile: number, whole: boolean, cut = Infinity): BufferGeometry {
+  const w = s.x1 - s.x0, h = s.y1 - s.y0, d = s.z1 - s.z0, seg = (v: number) => Math.max(1, Math.ceil(v / cut));
+  const g = new BoxGeometry(w, h, d, seg(w), seg(h), seg(d)), uv = g.attributes.uv as BufferAttribute, face = g.attributes.normal;
   g.translate((s.x0 + s.x1) / 2, (s.y0 + s.y1) / 2, (s.z0 + s.z1) / 2);
   const n = (v: number) => (whole ? Math.max(1, Math.round(v / tile)) : v / tile);
-  for (let i = 0; i < uv.count; i++) {
-    const face = Math.floor(i / 4);
-    uv.setXY(i, uv.getX(i) * n(face < 2 ? d : w), uv.getY(i) * n(face === 2 || face === 3 ? d : h));
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * n(face.getX(i) ? d : w), uv.getY(i) * n(face.getY(i) ? d : h));
+  return g;
+}
+/** Alcance da sombra de canto, em metros, e as direções testadas em volta da normal. */
+const NEAR = 1.6, FAN = [0, 1, 2, 3, 4, 5].map((k) => [Math.cos((k / 6) * Math.PI * 2) * 0.8, Math.sin((k / 6) * Math.PI * 2) * 0.8]);
+/** Sombra suave nos cantos, calculada uma vez e guardada na cor dos vértices: dá volume sem custo por quadro. */
+function corners(g: BufferGeometry, map: FpsMap): BufferGeometry {
+  const p = g.attributes.position, n = g.attributes.normal, color = new Float32Array(p.count * 3);
+  g.computeBoundingBox();
+  const b = g.boundingBox!, solids = map.solids.filter((s) => s.x0 < b.max.x + NEAR && s.x1 > b.min.x - NEAR && s.y0 < b.max.y + NEAR && s.y1 > b.min.y - NEAR && s.z0 < b.max.z + NEAR && s.z1 > b.min.z - NEAR), near = { ...map, solids };
+  for (let i = 0; i < p.count; i++) {
+    const nx = n.getX(i), ny = n.getY(i), nz = n.getZ(i), o = { x: p.getX(i) + nx * 0.03, y: p.getY(i) + ny * 0.03, z: p.getZ(i) + nz * 0.03 };
+    let open = 0;
+    for (const [a, c] of FAN) {
+      // Dois eixos quaisquer perpendiculares à normal bastam: as faces são sempre retas.
+      const dx = nx * 0.6 + (nx ? 0 : a), dy = ny * 0.6 + (nx ? a : ny ? 0 : c), dz = nz * 0.6 + (nz ? 0 : c);
+      open += Math.max(0, castWorld(near, { ...o, dx, dy, dz }, NEAR)) / NEAR;
+    }
+    color.fill(0.5 + 0.5 * (open / FAN.length), i * 3, i * 3 + 3);
   }
+  g.setAttribute("color", new BufferAttribute(color, 3));
   return g;
 }
 const TILE: Record<Solid["mat"], number> = { wall: 4, deck: 2, step: 2, rack: 2, pod: 1.3, rail: 1, core: 3.5, roof: 4 };
@@ -38,7 +57,7 @@ export class FpsWorld {
     const theme = FPS_THEMES[map.id], floor = canvas(1024, 1024, (c) => theme.floor(c, seeded(5)));
     floor.wrapS = floor.wrapT = RepeatWrapping;
     floor.repeat.set((hw * 2) / 16, (hd * 2) / 16);
-    const ground = new Mesh(new PlaneGeometry(hw * 2, hd * 2).rotateX(-Math.PI / 2), new MeshStandardMaterial({ map: floor, ...bright }));
+    const ground = new Mesh(corners(new PlaneGeometry(hw * 2, hd * 2, hw * 2, hd * 2).rotateX(-Math.PI / 2), map), new MeshStandardMaterial({ vertexColors: true, map: floor, ...bright }));
     ground.receiveShadow = true;
     g.add(ground);
 
@@ -47,7 +66,7 @@ export class FpsWorld {
       if (!list.length) continue;
       const map2 = theme.tex[mat]();
       map2.wrapS = map2.wrapT = RepeatWrapping;
-      const m = new Mesh(mergeGeometries(list.map((s) => block(s, TILE[mat], mat === "pod" || mat === "core"))), new MeshStandardMaterial({ map: map2, ...bright, ...((mat === "rack" || mat === "roof") && { emissiveMap: map2, emissive: "#ffffff", emissiveIntensity: mat === "roof" ? 0.5 : 0.35 }) }));
+      const m = new Mesh(mergeGeometries(list.map((s) => corners(block(s, TILE[mat], mat === "pod" || mat === "core", 1), map))), new MeshStandardMaterial({ vertexColors: true, map: map2, ...bright, ...((mat === "rack" || mat === "roof") && { emissiveMap: map2, emissive: "#ffffff", emissiveIntensity: mat === "roof" ? 0.5 : 0.35 }) }));
       // O teto deixa a luz passar: sem isso, o mapa fechado ficaria escuro.
       m.castShadow = m.receiveShadow = mat !== "roof";
       g.add(m);

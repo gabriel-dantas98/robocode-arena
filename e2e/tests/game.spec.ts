@@ -116,3 +116,21 @@ test("o próprio tiro aparece na hora, mesmo com 150 ms de rede", async ({ brows
   console.log("do disparo ao projétil na tela (ms):", waits.map((w) => w.toFixed(1)).join(" "));
   expect(waits[waits.length >> 1]).toBeLessThan(50);
 });
+
+test("logo após uma publicação: servidor ainda na versão anterior não vira erro, a entrada é refeita sozinha", async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("arena.options", JSON.stringify({ quality: "low" }));
+    localStorage.setItem("arena.profile", JSON.stringify({ name: "Ana", color: "#2fe0c8", cls: "go" }));
+  });
+  let tries = 0;
+  await page.routeWebSocket(/ws\/game/, (ws) => {
+    if (++tries <= 2) ws.onMessage((m) => { if (String(m).includes('"hello"')) ws.send(JSON.stringify({ t: "err", code: "version" })); });
+    else ws.connectToServer();
+  });
+  await page.goto("/");
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: /^Criar sala/ }).click();
+  await expect(page.getByTestId("code")).toBeVisible({ timeout: 20_000 });
+  expect(tries).toBe(3);
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+});
