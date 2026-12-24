@@ -317,7 +317,7 @@ export class ArenaView {
 
   event(e: SimEvent, me: number) {
     const fx = this.fx, color = (id: number) => this.tanks.get(id)?.color ?? "#ffffff";
-    const light = (x: number, z: number, c: string, p: number, l?: number) => fx.flash(x, z, c, p * this.flashScale, l);
+    const light = (x: number, z: number, c: string, p: number, l?: number) => fx.flash(x, z, c, p * 0.45 * this.flashScale, l);
     switch (e.k) {
       case "shot": {
         const t = this.tanks.get(e.id);

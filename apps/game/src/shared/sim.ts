@@ -448,7 +448,7 @@ function advance(s: State, w: World, b: Bullet, dist: number): boolean {
         s.events.push({ k: "own", id: t.id, x: b.x, z: b.z });
         break;
       }
-      damage(s, t, b.damage, b.owner, { a: Math.atan2(b.vz, b.vx), x: b.x, z: b.z, sup: b.sup });
+      damage(s, t, b.damage, b.owner, { a: Math.atan2(b.vz, b.vx), x: b.x, z: b.z, sup: b.sup, extra: b.kind === "layer" });
       if (b.kind === "poison" && t.alive && t.protT <= 0) t.poison = { by: b.owner, t: RULES.poisonTime };
       b.skip = t.id;
       return false;
@@ -464,7 +464,7 @@ function advance(s: State, w: World, b: Bullet, dist: number): boolean {
   return true;
 }
 
-type Hit = { a?: number; x?: number; z?: number; sup?: boolean; /** Dano contínuo não conta como acerto. */ tick?: boolean };
+type Hit = { a?: number; x?: number; z?: number; sup?: boolean; /** Dano contínuo não conta como acerto. */ tick?: boolean; /** Estilhaço de um disparo já contado. */ extra?: boolean };
 export function damage(s: State, t: Tank, amount: number, by: number, o: Hit = {}): void {
   if (!t.alive || t.protT > 0 || t.leapT > 0 || s.over) return;
   const absorbed = Math.min(t.shield, amount);
@@ -477,7 +477,7 @@ export function damage(s: State, t: Tank, amount: number, by: number, o: Hit = {
   const attacker = s.tanks.find((x) => x.id === by);
   if (attacker) {
     attacker.dealt += real;
-    if (!o.tick) attacker.hits++;
+    if (!o.tick && !o.sup && !o.extra) attacker.hits++;
     if (!o.sup) attacker.charge = Math.min(1, attacker.charge + real / CLASSES[attacker.cls].super.cost);
     t.hurtBy = t.hurtBy.filter((h) => h.id !== by);
     t.hurtBy.push({ id: by, tick: s.tick });

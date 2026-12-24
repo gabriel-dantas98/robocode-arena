@@ -147,7 +147,7 @@ export const RULES = {
 export type ModeId = "ffa" | "teams";
 export const MODES: Record<ModeId, { id: ModeId; name: string; text: string; goal: number; duration: number }> = {
   ffa: { id: "ffa", name: "Todos contra todos", text: "Primeiro a 20 eliminações.", goal: 20, duration: 300 },
-  teams: { id: "teams", name: "Times", text: "Primeiro time a 40 eliminações.", goal: 40, duration: 300 },
+  teams: { id: "teams", name: "Times", text: "Primeiro time a 60 eliminações.", goal: 60, duration: 300 },
 };
 export const isMode = (v: unknown): v is ModeId => v === "ffa" || v === "teams";
 export const TEAMS = [

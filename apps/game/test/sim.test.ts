@@ -244,6 +244,8 @@ describe("supers", () => {
     expect(t2.revealT).toBeGreaterThan(4);
     run(s, ticks(1.6));
     expect(t2.hp).toBeLessThan(D);
+    // Acerto de super não infla a precisão.
+    expect([t1.shots, t1.hits]).toEqual([0, 0]);
   });
 });
 
