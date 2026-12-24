@@ -184,6 +184,8 @@ table { border-collapse: collapse; width: 100%; }
 [data-mode="teams"] .score.b { color: var(--fork); }
 .feed { position: absolute; top: 18px; right: 20px; list-style: none; padding: 0; display: grid; gap: 4px; justify-items: end; font-size: 16px; }
 .feed li { padding: 4px 12px; background: #0a1016b8; animation: feed .18s ease-out; }
+.feed code { margin-left: 4px; padding: 1px 7px; font: 600 14px Oxanium, sans-serif; color: #ffd2cc; background: #521d1a; border-radius: 3px; }
+.feed .lost code { background: #2b0d0b; }
 .feed .mine { background: #0c3b37e0; }
 .feed .lost { background: #521d1ae0; }
 @keyframes feed { from { transform: translateX(30px); opacity: 0; } }
@@ -275,6 +277,7 @@ table { border-collapse: collapse; width: 100%; }
   .vitals { bottom: 112px; }
   .ladder.ladder { bottom: 196px; }
 }
+@media (max-width: 1180px) { .feed { top: 92px; } }
 @media (max-height: 760px) {
   .menu .logo b { font-size: 60px; }
   .item { padding-block: 6px; }

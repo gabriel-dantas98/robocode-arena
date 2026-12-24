@@ -499,7 +499,7 @@ class App {
         break;
       case "kill":
         s.boom(e.x, e.z);
-        this.hud.kill(e.id, e.by, e.as, me);
+        this.hud.kill(e, me);
         if (e.by === me && e.id !== me) s.frag();
         break;
       case "dash": s.dash(e.x, e.z); break;

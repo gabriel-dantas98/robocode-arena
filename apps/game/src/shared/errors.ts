@@ -1,0 +1,30 @@
+/** O motivo de cada queda, na língua de quem está de plantão. */
+import type { ClassId } from "./content";
+
+export const COMMON = ["NullPointerException", "OOMKilled", "Segmentation fault", "Stack overflow", "SIGKILL", "502 Bad Gateway", "Connection refused"];
+/** Erros típicos da tecnologia que derrubou. */
+export const ERRORS: Record<ClassId, string[]> = {
+  go: ["nil pointer dereference", "all goroutines are asleep", "context deadline exceeded"],
+  rust: ["panicked at unwrap()", "borrow of moved value", "index out of bounds"],
+  python: ["IndentationError", "ModuleNotFoundError", "RecursionError"],
+  docker: ["OOMKilled", "Exited (137)", "no space left on device"],
+  kubernetes: ["Evicted", "ImagePullBackOff", "CreateContainerError"],
+  terraform: ["Destroy complete!", "state lock error", "cycle detected"],
+  lambda: ["Task timed out", "429 Too Many Requests", "Runtime.ExitError"],
+  prometheus: ["TargetDown", "InstanceDown", "too many samples"],
+  otel: ["span dropped", "exporter timeout", "context canceled"],
+};
+/** Quedas seguidas, sem derrubar ninguém, até entrar em loop. */
+export const LOOP = 3;
+
+/** Embaralha: posições vizinhas dão erros diferentes. */
+const mix = (n: number) => { n = Math.imul(n ^ (n >>> 16), 0x45d9f3b); n = Math.imul(n ^ (n >>> 16), 0x45d9f3b); return (n ^ (n >>> 16)) >>> 0; };
+/** O evento é a semente, então todos na partida leem o mesmo erro. */
+export function errorOf(o: { id: number; by: number; x: number; z: number; tech?: ClassId; head?: boolean; falls: number }): string {
+  if (o.falls >= LOOP) return "CrashLoopBackOff";
+  if (o.head) return "Kernel panic";
+  const list = [...(o.tech ? ERRORS[o.tech] : []), ...COMMON], seed = mix(Math.round(o.x * 100) * 31 + Math.round(o.z * 100) * 17 + o.id * 7 + o.by * 13);
+  // Dois terços das vezes, o erro é da tecnologia.
+  const own = o.tech && seed % 3 ? ERRORS[o.tech].length : list.length;
+  return list[Math.floor(seed / 3) % own];
+}

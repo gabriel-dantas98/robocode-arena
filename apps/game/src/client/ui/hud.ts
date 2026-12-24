@@ -3,6 +3,7 @@ import { CLASSES, LEVEL_XP, MAPS, MAX_LEVEL, PICKUPS, RULES, TEAMS, maxAmmo, max
 import { FLAG, type PublicMember, type ScoreRow } from "../../shared/protocol";
 import { inCloud, type Body } from "../../shared/sim";
 import type { ViewTank } from "../render/arena";
+import { errorOf } from "../../shared/errors";
 import { el } from "./dom";
 
 export type HudFrame = {
@@ -38,7 +39,9 @@ export class Hud {
   scores: ScoreRow[] = [];
   private people = new Map<number, PublicMember>();
   private mode: ModeId = "ffa";
-  private killer = "";
+  private killer = { error: "", by: "" };
+  /** Quedas de cada um desde a última vez que derrubou alguém. */
+  private falls = new Map<number, number>();
 
   constructor(readonly root: HTMLElement) {
     root.append(this.labels,
@@ -63,7 +66,8 @@ export class Hud {
     this.pops.replaceChildren();
     this.banner.className = "banner";
     this.scores = [];
-    this.killer = "";
+    this.killer = { error: "", by: "" };
+    this.falls.clear();
   }
   setPeople(p: Map<number, PublicMember>, mode: ModeId) { this.people = p; this.mode = mode; this.drawBoard(); }
   setScores(s: ScoreRow[]) { this.scores = s; this.drawBoard(); }
@@ -83,9 +87,9 @@ export class Hud {
     this.set("r", `${rn}${r}`, () => { this.right.textContent = String(r); (this.right.parentElement as HTMLElement).dataset.name = rn; });
     this.set("mode", f.mode, () => { this.root.dataset.mode = f.mode; });
 
-    this.set("dead", f.dead ? `${Math.ceil(f.respawn)}${this.killer}` : "", () => {
+    this.set("dead", f.dead ? `${Math.ceil(f.respawn)}${this.killer.error}` : "", () => {
       this.death.hidden = !f.dead;
-      if (f.dead) this.death.replaceChildren(el("b", {}, this.killer), el("span", {}, `Voltando em ${Math.max(1, Math.ceil(f.respawn))}`));
+      if (f.dead) this.death.replaceChildren(el("b", {}, this.killer.error), el("span", {}, `${this.killer.by}Reiniciando em ${Math.max(1, Math.ceil(f.respawn))}`));
     });
     this.net.hidden = f.fps === null;
     if (f.fps !== null) {
@@ -214,24 +218,29 @@ export class Hud {
     }
   }
 
-  kill(id: number, by: number, as: number[], me: number, how = "") {
+  kill(e: { id: number; by: number; as: number[]; x: number; z: number; head?: boolean }, me: number, tech = this.people.get(e.by)?.cls) {
+    const { id, by } = e, who = (n: number) => this.people.get(n)?.name ?? "?";
     const name = (n: number) => {
       const p = this.people.get(n);
-      return el("b", { style: `color:${this.mode === "teams" && p ? TEAMS[p.team].color : (p?.color ?? "#fff")}` }, p?.name ?? "?");
+      return el("b", { style: `color:${this.mode === "teams" && p ? TEAMS[p.team].color : (p?.color ?? "#fff")}` }, who(n));
     };
-    const li = !this.people.has(by) ? el("li", {}, name(id), " caiu") : el("li", { cls: by === me ? "mine" : id === me ? "lost" : "" }, name(by), " eliminou ", name(id), how);
+    const alone = !this.people.has(by) || by === id, falls = (this.falls.get(id) ?? 0) + 1;
+    this.falls.set(id, falls);
+    if (!alone) this.falls.set(by, 0);
+    const error = errorOf({ ...e, tech: alone ? undefined : tech, falls }), tag = el("code", {}, error);
+    const li = alone ? el("li", {}, name(id), " caiu ", tag) : el("li", { cls: by === me ? "mine" : id === me ? "lost" : "" }, name(by), " derrubou ", name(id), " ", tag);
     this.feed.prepend(li);
     while (this.feed.children.length > 5) this.feed.lastElementChild!.remove();
     setTimeout(() => li.remove(), 6000);
-    if (id === me) this.killer = `Eliminado por ${this.people.get(by)?.name ?? "?"}`;
-    if (by === me && id !== me) this.pop(`Eliminou ${this.people.get(id)?.name ?? "?"}`);
-    else if (as.includes(me)) this.pop("Assistência");
+    if (id === me) this.killer = { error, by: alone ? "" : `${who(by)} derrubou você. ` };
+    if (by === me && id !== me) this.pop(error, who(id), "down");
+    else if (e.as.includes(me)) this.pop("Assistência");
   }
   private pop(text: string, small = "", cls = "") {
     const p = el("p", { cls: `pop ${cls}` }, text, small && el("small", {}, small));
     this.pops.append(p);
     while (this.pops.children.length > 3) this.pops.firstElementChild!.remove();
-    setTimeout(() => p.remove(), cls ? 3200 : 1500);
+    setTimeout(() => p.remove(), cls === "up" ? 3200 : 1500);
   }
   /** O placar só vem quando muda; até chegar o da versão nova, vale `x.0.0`. */
   versionOf(id: number, level: number) {
