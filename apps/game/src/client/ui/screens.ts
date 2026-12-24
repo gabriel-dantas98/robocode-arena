@@ -175,7 +175,7 @@ export function result(e: EndMsg, me: number, o: { room: Fn; leave: Fn }) {
   const res = outcome(e, me), who = e.highlight && e.rows.find((r) => r.id === e.highlight!.id);
   const winner = e.rows.find((r) => r.id === e.winner);
   const sub = e.mode === "teams" ? `${TEAMS[0].name} ${e.teamScore[0]} a ${e.teamScore[1]} ${TEAMS[1].name}`
-    : winner ? (winner.id === me ? `Você fez ${winner.score} pontos` : `${winner.name} venceu com ${winner.score} pontos`) : "Ninguém desempatou na prorrogação";
+    : winner ? (winner.id === me ? `Você fez ${winner.score} pontos` : `${winner.name} venceu com ${winner.score} ${winner.score === 1 ? "ponto" : "pontos"}`) : "Ninguém desempatou na prorrogação";
   return el("section", { cls: `screen result ${res.won ? "won" : ""}` },
     el("h2", { "data-testid": "outcome" }, res.text), el("p", { cls: "sub" }, sub),
     e.highlight && who && el("div", { cls: "medal" }, el("i", { style: `background:${who.color}` }), el("div", {}, el("b", {}, e.highlight.title), el("span", {}, `${who.name}: ${e.highlight.text}`))),

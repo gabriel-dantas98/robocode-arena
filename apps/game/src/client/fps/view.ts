@@ -5,7 +5,7 @@ import { FF, type NetPlayer } from "../../shared/fps/protocol";
 import { castBody, castWorld, raysOf, type FpsBody, type FpsEvent } from "../../shared/fps/sim";
 import type { Quality } from "../render/engine";
 import { Fx } from "../render/fx";
-import { buildArm, buildGun, buildRobot, type Gun, type Robot } from "./models";
+import { buildArm, buildGun, buildRobot, SUPPORT, type Gun, type Robot } from "./models";
 import { FpsWorld } from "./world";
 
 const TRACERS = 90, X = new Vector3(1, 0, 0), HIDDEN = new Matrix4().makeScale(0, 0, 0);
@@ -101,7 +101,7 @@ export class FpsView {
       e.robot.root.position.set(p.x, p.y, p.z);
       e.robot.root.rotation.y = -p.yaw;
       e.robot.root.scale.setScalar(0.4 + 0.6 * e.pop);
-      e.robot.pose({ pitch: p.pitch, phase: e.phase, stride: Math.min(1, v / FPS.speed), air: p.flags & FF.ground ? 0 : 1, weapon: WEAPON_IDS[p.weapon], kick: e.kick });
+      e.robot.pose({ pitch: p.pitch, phase: e.phase, stride: Math.min(1, v / FPS.speed), air: p.flags & FF.ground ? 0 : 1, weapon: WEAPON_IDS[p.weapon], kick: e.kick, dt });
       e.robot.flash(e.flash * this.flashScale);
       e.robot.ghost(!!(p.flags & FF.prot));
       if (p.flags & FF.charge && Math.random() < dt * 30) this.fx.burst({ x: p.x + Math.cos(p.yaw) * 1.4, y: p.y + 1.15, z: p.z + Math.sin(p.yaw) * 1.4, n: 1, color: WEAPONS.lambda.accent, glow: 2, speed: 0.6, up: 1, size: 0.09, life: 0.25, gravity: 0 });
@@ -138,11 +138,13 @@ export class FpsView {
       const z = o.zoom, away = id === "lambda" ? z * 0.6 : 0, charge = body.charge;
       const shiver = charge > 0 ? charge * 0.006 : 0;
       this.hand.position.set(
-        (0.3 * (1 - z * 0.8) + this.sway.x + Math.cos(this.bob) * 0.014 * step + (Math.random() - 0.5) * shiver) * HAND,
-        (-0.31 + z * 0.08 - away + this.sway.y - this.drop * 0.5 - Math.abs(Math.sin(this.bob)) * 0.014 * step - this.land + (Math.random() - 0.5) * shiver) * HAND,
+        (0.36 * (1 - z * 0.8) + this.sway.x + Math.cos(this.bob) * 0.014 * step + (Math.random() - 0.5) * shiver) * HAND,
+        (-0.35 + z * 0.1 - away + this.sway.y - this.drop * 0.5 - Math.abs(Math.sin(this.bob)) * 0.014 * step - this.land + (Math.random() - 0.5) * shiver) * HAND,
         (-0.74 + this.kick * 0.13) * HAND);
       this.hand.rotation.set(this.kick * 0.12 - this.drop * 0.7, this.sway.x * 1.2, 0);
       const g = this.guns[id];
+      g.move(this.kick, dt);
+      this.arm.support.position.set(...SUPPORT[id]);
       g.glow.color.set(WEAPONS[id].accent).multiplyScalar(1.6 + charge * 4 + (id === "lambda" && body.warmT > 0 ? 1.2 : 0));
       this.flash = Math.max(0, this.flash - dt / 0.05);
       this.muzzle.visible = this.flash > 0;
