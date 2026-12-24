@@ -1,4 +1,4 @@
-import { Hono, type Context } from "hono";
+import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { streamSSE } from "hono/streaming";
 import { serveStatic } from "hono/bun";
@@ -520,16 +520,13 @@ app.get("/lab", async (c) => {
   return c.html(html);
 });
 
-/** No compose, "/" é do jogo novo e o lobby atende em /classic. Sozinho (Railway), atende nos dois. */
-const home = async (c: Context) => {
+app.get("/", async (c) => {
   if (existsSync(DIST)) {
     return new Response(Bun.file(join(DIST, "index.html")));
   }
   const html = await Bun.file(join(CLIENT, "index.html")).text();
   return c.html(html);
-};
-app.get("/", home);
-app.get("/classic", home);
+});
 
 console.log(`Lobby listening on http://0.0.0.0:${PORT}`);
 console.log(`Engine URL: ${ENGINE_URL}`);

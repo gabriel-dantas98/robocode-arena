@@ -30,9 +30,6 @@ const SECURITY = {
     "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ws: wss:; frame-ancestors 'self'",
 };
 
-const NO_CLASSIC = `<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Clássico indisponível</title>
-<body style="font:20px sans-serif;background:#0a1016;color:#f2f5f7;display:grid;place-content:center;min-height:90vh;padding:24px"><h1>O Clássico não está neste endereço</h1><p>Aqui só roda o jogo novo.</p><a href="/" style="color:#2fe0c8">Voltar ao jogo</a>`;
-
 export function createApp(o: Options) {
   const rooms = new Map<string, Room>();
   const sockets = new Set<Socket>();
@@ -112,8 +109,6 @@ export function createApp(o: Options) {
       }
       if (url.pathname === "/api/game/health") return Response.json(health());
       if (req.method !== "GET" && req.method !== "HEAD") return new Response(null, { status: 405 });
-      // Só chega aqui sem o gateway, por exemplo no túnel que publica apenas o jogo novo.
-      if (/^\/classic(\/|$)/.test(url.pathname)) return new Response(NO_CLASSIC, { status: 404, headers: { ...SECURITY, "Content-Type": "text/html; charset=utf-8" } });
       return serveFile(url.pathname);
     },
     websocket: {

@@ -1,5 +1,5 @@
 /** Preferências locais do jogador. */
-import { COLORS, isClass } from "../shared/content";
+import { COLORS } from "../shared/content";
 import { parseProfile, type Profile } from "../shared/protocol";
 import type { Quality } from "./render/engine";
 
@@ -20,10 +20,6 @@ export function loadOptions(): Options {
 }
 export const saveOptions = (o: Options) => write("arena.options", o);
 /** O nome vazio indica que o jogador ainda não passou pela garagem. */
-export const loadProfile = (): Profile => {
-  const saved = read("arena.profile") as Partial<Profile> | null;
-  // Tanque que saiu do elenco: mantém nick e cor.
-  if (saved && typeof saved === "object" && !isClass(saved.cls)) saved.cls = "go";
-  return parseProfile(saved) ?? { name: "", cls: "go", color: COLORS[Math.floor(Math.random() * COLORS.length)] };
-};
+export const loadProfile = (): Profile =>
+  parseProfile(read("arena.profile")) ?? { name: "", cls: "go", color: COLORS[Math.floor(Math.random() * COLORS.length)] };
 export const saveProfile = (p: Profile) => write("arena.profile", p);

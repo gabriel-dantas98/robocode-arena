@@ -16,7 +16,7 @@ export function choice<T extends string | number>(name: string, value: T, items:
 }
 const field = (label: string, control: Node, hint?: string) => el("div", { cls: "field" }, el("span", { cls: "label" }, label), control, hint && el("small", {}, hint));
 
-const logo = () => el("h1", { cls: "logo" }, el("span", {}, "Robocode"), el("b", {}, "Arena"));
+const logo = () => el("h1", { cls: "logo" }, el("span", {}, "Infra"), el("b", {}, "Arena"));
 
 export const title = (go: Fn) => el("section", { cls: "screen title", onclick: go }, logo(), el("p", { cls: "press" }, "Pressione qualquer tecla"));
 
@@ -31,7 +31,7 @@ export function menu(a: { quick: Fn; create: Fn; join: Fn; train: Fn; garage: Fn
       item("Treino", "Só você contra bots", a.train),
       item("Garagem", me.name ? `${me.name}, de ${CLASSES[me.cls].name}` : "Escolha tanque, cor e nick", a.garage),
       item("Opções", "Vídeo, som e acessibilidade", a.options),
-      el("a", { cls: "item classic", href: "/classic", k: "classic" }, el("b", {}, "Robocode Clássico"), el("span", {}, "Programe seu bot e assista"))),
+    ),
   );
 }
 

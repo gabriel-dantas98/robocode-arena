@@ -1,4 +1,4 @@
-# Robocode Arena
+# Infra Arena
 
 Jogo de tanques 3D multiplayer no navegador, hospedado pelo seu time com containers. Seus colegas abrem o link e jogam, sem instalar nada.
 
@@ -12,10 +12,8 @@ Para jogar pela internet, veja [Cloudflare Tunnel](docs/DEPLOY.md#jogar-pela-int
 
 | Endereço | O que é |
 |---|---|
-| `/` | Jogo novo: mata-mata solo e em times, com 8 tanques, 4 mapas, até 12 por sala e bots |
+| `/` | Mata-mata solo e em times, com 8 tanques, 4 mapas, até 12 por sala e bots |
 | `/g/CODIGO` | Convite direto para uma sala |
-| `/classic` | Robocode original: programe um bot e assista à batalha |
-| `/lab` | Editor do Clássico, para criar e testar bots |
 
 ## Como jogar
 
@@ -75,7 +73,7 @@ cd apps/game && bun run build && GAME_MATCH_SECONDS=20 bun run start
 ```
 
 ```bash
-cd e2e && bun install && GAME_ONLY=1 LOBBY_URL=http://127.0.0.1:7620 bunx playwright test game
+cd e2e && bun install && LOBBY_URL=http://127.0.0.1:7620 bunx playwright test game
 ```
 
 Teste de carga com 40 clientes: `bun run load` em `apps/game`, com o servidor no ar.
@@ -84,9 +82,11 @@ Design: [jogo base e próximas etapas](docs/superpowers/specs/2026-12-23-arena-j
 
 ---
 
-# Robocode Clássico
+# Robocode original (código antigo)
 
-Lobby para dinâmicas de time com [Robocode Tank Royale](https://robocode.dev/). Os comandos abaixo rodam só o Clássico.
+Não faz parte do Infra Arena e não sobe com o `docker compose`.
+
+Lobby para dinâmicas de time com [Robocode Tank Royale](https://robocode.dev/). Os comandos abaixo rodam só ele.
 
 **Contrato:** a partida roda 100% na engine oficial (`robocode-tankroyale-runner` 1.0.2). Nossa abstração é só lobby (sala, nick, cor, **chassis visual**, zip, ready/play) + observer no browser para o projetor. Chassis **não** altera física — é skin.
 
@@ -260,14 +260,8 @@ Ver **[docs/DEPLOY.md](./docs/DEPLOY.md)**.
 
 Resumo:
 - **Workshop:** `bash scripts/dev.sh` + `bun scripts/tunnel.ts` (ngrok)
-- **VPS:** `docker compose up -d --build` → jogo novo em `:7610`, Clássico em `:7610/classic`
 - **Railway (smoke):** https://arena-production-1bcf.up.railway.app — ver `docs/DEPLOY.md` Opção 2
 - **Não** roda em Vercel/serverless (bots = processos OS no mesmo host da engine)
-
-```bash
-docker compose up -d --build
-# http://localhost:7610
-```
 
 | Sintoma | Fix |
 |---|---|

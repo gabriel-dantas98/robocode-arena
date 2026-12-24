@@ -1,8 +1,8 @@
-# Deploy — Robocode Arena
+# Deploy do Infra Arena
 
-## Jogo completo com Docker Compose
+## Docker Compose
 
-Requisitos: Docker com Compose 2.24 ou mais novo, 2 vCPUs e 4 GB de RAM. O jogo novo usa pouco; a memória é para as batalhas do Clássico.
+Requisitos: Docker com Compose 2.24 ou mais novo, 1 vCPU e 1 GB de RAM.
 
 ```bash
 docker compose up -d --build
@@ -10,9 +10,8 @@ docker compose up -d --build
 
 | Serviço | Papel | Porta publicada |
 |---|---|---|
-| `gateway` | Caddy: junta os dois jogos em um endereço | 7610 |
-| `game` | Jogo novo | nenhuma |
-| `classic` | Robocode original, que executa bots enviados | nenhuma |
+| `gateway` | Caddy: compressão e HTTPS opcional | 7610 |
+| `game` | Servidor do jogo | nenhuma |
 
 Variáveis opcionais, no `.env`:
 
@@ -38,7 +37,7 @@ Encaminhe para a porta 7610, preservando `Host` e permitindo WebSocket.
 
 ### Jogar pela internet com Cloudflare Tunnel
 
-Roda na sua máquina e sai pela Cloudflare com HTTPS, de graça e sem abrir portas. Só o jogo novo é publicado; o Clássico não, porque executa código enviado por usuários.
+Roda na sua máquina e sai pela Cloudflare com HTTPS, de graça e sem abrir portas.
 
 **Link temporário**, sem conta na Cloudflare:
 
@@ -66,18 +65,17 @@ docker compose -f docker-compose.yml -f docker-compose.online.yml up -d --build 
 
 - Saúde: `GET /api/game/health` mostra salas, conexões e tempo de simulação. `tickMsP99` deve ficar abaixo de 8.
 - Logs em JSON: `docker compose logs -f game`.
-- Só o jogo novo, sem o Clássico: `docker compose up -d --build gateway game`.
 - Reiniciar o `game` encerra as partidas em andamento. Nada é gravado em disco nesta versão.
 
 ### Segurança
 
-Não há login: quem alcança a porta pode jogar. O `classic` **executa código enviado pelos usuários**. Mantenha o endereço na rede interna, em VPN ou atrás de um proxy com autenticação, e não o abra para a internet. Para jogar online, use o Cloudflare Tunnel acima, que publica só o jogo novo.
+Não há login: quem alcança a porta pode jogar. Para restringir, use a rede interna, uma VPN ou um proxy com autenticação, como o Cloudflare Access.
 
 ---
 
-# Só o Clássico
+# Robocode original (código antigo)
 
-As opções abaixo usam apenas a imagem da raiz do repositório. O deploy no Railway não inclui o jogo novo.
+Não faz parte do Infra Arena. As opções abaixo usam a imagem da raiz do repositório.
 
 ## Realidade
 

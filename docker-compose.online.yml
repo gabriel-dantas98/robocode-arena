@@ -1,5 +1,4 @@
-# Jogo novo na internet por um Cloudflare Tunnel, sem abrir portas no roteador.
-# O Clássico fica de fora de propósito: ele executa código enviado por usuários.
+# Jogo na internet por um Cloudflare Tunnel, sem abrir portas no roteador.
 services:
   # Link temporário e sem conta. O endereço muda sempre que o contêiner reinicia.
   tunnel:

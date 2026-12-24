@@ -16,7 +16,7 @@ test("lobby happy path — 3 players ready → play → results", async ({
     },
   });
   const owner = await ctx.newPage();
-  await owner.goto("/classic");
+  await owner.goto("/");
   await owner.getByRole("button", { name: "Criar lobby" }).click();
   await expect(owner).toHaveURL(/\/r\/[A-Z0-9]+/, { timeout: 30_000 });
   await expect(owner.locator("h1, .brand, .room-title").first()).toBeVisible();

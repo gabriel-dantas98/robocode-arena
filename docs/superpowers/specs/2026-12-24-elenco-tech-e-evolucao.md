@@ -3,6 +3,8 @@
 Pedido: personagens com referências de linguagens, cloud e Cloud Native, cada um com habilidade própria; ficar mais forte
 conforme elimina; dinâmica parecida com a de Brawl Stars. As decisões de design foram delegadas.
 
+Depois, o jogo passou a se chamar **infra-arena** e deixou de conviver com o Robocode original: não há mais `/classic` nem `/lab`.
+
 ## Ritmo
 - **Munição:** 3 cargas que recarregam sozinhas. Cada tanque tem um ataque de formato próprio.
 - **Super:** carrega ao causar dano (e bem devagar com o tempo). Não se perde ao cair. O dano do próprio super não carrega.

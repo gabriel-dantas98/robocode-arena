@@ -410,7 +410,7 @@ function renderRoom() {
   });
 
   document.getElementById("homeRoom")?.addEventListener("click", () => {
-    history.pushState({}, "", "/classic");
+    history.pushState({}, "", "/");
     state.view = "home";
     state.battleWs?.close();
     render();
@@ -852,7 +852,7 @@ async function renderScale() {
       </div>
     </div>`;
   document.getElementById("home").onclick = () => {
-    history.pushState({}, "", "/classic");
+    history.pushState({}, "", "/");
     state.view = "home";
     render();
   };

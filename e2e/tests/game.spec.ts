@@ -77,11 +77,3 @@ test("código inexistente explica o problema; menus funcionam só com o teclado"
   await page.keyboard.press("ArrowDown");
   await expect(page.getByRole("button", { name: "Criar sala" })).toBeFocused();
 });
-
-test("o Clássico continua no ar", async ({ page }) => {
-  test.skip(!!process.env.GAME_ONLY, "só o jogo novo está rodando");
-  await page.goto("/classic");
-  await expect(page.getByRole("button", { name: "Criar lobby" })).toBeVisible();
-  await page.goto("/lab");
-  await expect(page.locator(".lab-brand")).toBeVisible();
-});

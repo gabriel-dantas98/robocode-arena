@@ -171,8 +171,6 @@ describe("robustez", () => {
     expect(await (await fetch(`${base}/api/game/health`)).json()).toMatchObject({ ok: true, version: "test" });
     expect((await fetch(`${base}/..%2f..%2fetc/passwd`)).status).toBe(404);
     expect((await fetch(`${base}/nada`)).status).toBe(404);
-    const classic = await fetch(`${base}/classic`);
-    expect([classic.status, (await classic.text()).includes("Voltar ao jogo")]).toEqual([404, true]);
   });
   test("fila atrasada é cortada sem perder o dash", () => {
     const m = { queue: Array.from({ length: 12 }, (_, k) => ({ ...idleInput(), seq: k + 1, dash: k === 2 })), last: idleInput(), ack: 0 };
