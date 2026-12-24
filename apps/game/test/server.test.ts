@@ -53,7 +53,7 @@ describe("salas", () => {
     b.send({ t: "start" });
     await Bun.sleep(80);
     expect(a.last("room")).toMatchObject({ fill: 8, phase: "lobby" }); // só o dono manda
-    a.send({ t: "cfg", cfg: { fill: 4, mode: "teams" } });
+    a.send({ t: "cfg", cfg: { fill: 4, mode: "teams", map: "datacenter" } });
     a.send({ t: "start" });
     await until(() => a.last("room").phase === "match");
     expect(a.last("room").members.length).toBe(4);
