@@ -7,7 +7,7 @@ export type Tech = ClassId | "fork" | "fall" | "fire";
 /** Erros típicos da tecnologia que derrubou. */
 export const ERRORS: Record<Tech, string[]> = {
   fall: ["Region unavailable", "503 Service Unavailable", "SkuNotAvailable"],
-  fire: ["Error budget exhausted", "SEV1", "SLO violated", "Está tudo bem"],
+  fire: ["Error budget exhausted", "SEV1", "SLO violated", "This is fine"],
   fork: ["fork: Resource temporarily unavailable", "pids.max exceeded", ":(){ :|:& };:"],
   go: ["nil pointer dereference", "all goroutines are asleep", "context deadline exceeded"],
   rust: ["panicked at unwrap()", "borrow of moved value", "index out of bounds"],

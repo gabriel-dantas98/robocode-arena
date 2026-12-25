@@ -192,7 +192,7 @@ export class FpsGame {
     if (fire && !fire.hot && !this.paged) { hud.announce(`Pager: SEV1 em ${fire.name}`, "lost", 2200); sound.alarm(); }
     this.paged = !!fire;
     this.view.fire = fire;
-    if (burning && !this.burnT) { hud.announce("Está tudo bem.", "", 1500); }
+    if (burning && !this.burnT) { hud.announce("This is fine.", "", 1500); }
     if (burning && (this.burnT -= dt) <= 0) { this.burnT = 0.45; sound.hurt(); }
     if (!burning) this.burnT = 0;
     this.hud.burn(burning);

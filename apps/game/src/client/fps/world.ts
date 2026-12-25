@@ -184,29 +184,58 @@ export class FpsWorld {
       this.guns.push({ root, gun, ring });
     }
   }
-  /** O plantão: a mesa com café, quem jura que está tudo bem e o fogo dos incidentes. */
+  /** Vira-lata caramelo sentado, olhando para +x, de coleira com pager e chapéu. */
+  private dog(root: Group, paint: (c: string) => MeshStandardMaterial, light: (c: string) => MeshBasicMaterial) {
+    const fur = paint("#d98a3a"), pale = paint("#f3d3a2"), ear = paint("#7a431c"), black = paint("#1a1512"), white = paint("#ffffff"), red = paint("#c8372d"), hat = paint("#5b3a24"), band = paint("#e8b04a"), wood = paint("#8a4b2a"), led = light("#ff4d3a");
+    const add = (geo: BufferGeometry, m: MeshStandardMaterial | MeshBasicMaterial, x: number, y: number, z: number, turn = 0, tilt = 0) => { const p = new Mesh(geo, m); p.position.set(x, y, z); p.rotation.set(turn, 0, tilt); p.castShadow = true; root.add(p); };
+    const ball = (w: number, h: number, d: number, n = 1) => new IcosahedronGeometry(1, n).scale(w / 2, h / 2, d / 2);
+    // Cadeira.
+    add(new BoxGeometry(0.1, 1.05, 0.72), wood, -0.46, 0.5, 0);
+    // Corpo, peito claro, rabo.
+    add(ball(0.74, 1.05, 0.78), fur, -0.02, 0.45, 0); add(ball(0.3, 0.72, 0.5), pale, 0.25, 0.45, 0); add(new CylinderGeometry(0.04, 0.09, 0.5, 6), fur, -0.3, 0.2, 0.5, 0.9);
+    for (const z of [-1, 1]) {
+      // Pernas esticadas e patas da frente no colo.
+      add(new BoxGeometry(0.56, 0.18, 0.2), fur, 0.38, 0.1, z * 0.24); add(ball(0.2, 0.3, 0.26), pale, 0.68, 0.16, z * 0.24);
+      add(new CylinderGeometry(0.075, 0.075, 0.5, 6), fur, 0.3, 0.45, z * 0.34, 0, 0.9); add(ball(0.18, 0.16, 0.18), pale, 0.5, 0.29, z * 0.32);
+      // Olhos arregalados, pupila pequena; orelhas caídas.
+      add(ball(0.2, 0.32, 0.3, 2), white, 0.27, 1.36, z * 0.17); add(ball(0.08, 0.12, 0.12), black, 0.365, 1.36, z * 0.15);
+      add(new BoxGeometry(0.24, 0.5, 0.1), ear, -0.06, 1.2, z * 0.42, z * -0.22);
+    }
+    // Cabeça, focinho, nariz e o sorriso de quem não vai abrir o incidente.
+    add(ball(0.72, 0.72, 0.8), fur, 0, 1.27, 0); add(ball(0.56, 0.32, 0.42), pale, 0.42, 1.12, 0); add(ball(0.18, 0.16, 0.22), black, 0.7, 1.2, 0);
+    add(new BoxGeometry(0.03, 0.03, 0.26), black, 0.635, 1.05, 0); for (const z of [-1, 1]) add(new BoxGeometry(0.1, 0.03, 0.03), black, 0.6, 1.07, z * 0.145, 0, -0.5);
+    // Coleira com o pager tocando.
+    add(new CylinderGeometry(0.3, 0.32, 0.1, 10), red, 0.02, 0.91, 0); add(new BoxGeometry(0.08, 0.16, 0.22), black, 0.35, 0.8, 0); add(new BoxGeometry(0.02, 0.07, 0.14), led, 0.4, 0.82, 0);
+    add(new CylinderGeometry(0.36, 0.36, 0.05, 12), hat, -0.03, 1.62, 0); add(new CylinderGeometry(0.2, 0.24, 0.26, 12), hat, -0.03, 1.76, 0); add(new CylinderGeometry(0.245, 0.25, 0.06, 12), band, -0.03, 1.67, 0);
+  }
+  /** O plantão: a mesa com café, o vira-lata caramelo que jura que está tudo bem, o colega dele e o fogo dos incidentes. */
   private warRoom(map: FpsMap) {
     const g = this.group, paint = (color: string) => new MeshStandardMaterial({ color, roughness: 0.8, flatShading: true }), light = (color: string) => new MeshBasicMaterial({ color });
     const box = (parent: Group, m: MeshStandardMaterial | MeshBasicMaterial, w: number, h: number, d: number, x: number, y: number, z: number) => { const b = new Mesh(new BoxGeometry(w, h, d), m); b.position.set(x, y, z); b.castShadow = true; parent.add(b); };
     const body = paint("#8d99a8"), dark = paint("#23282f"), screen = light("#10161c"), face = light("#ffd76a"), white = paint("#f4f1ea"), coffee = light("#3a2012");
     for (const side of [-1, 1]) {
-      // Um robô de plantão, sentado, de chapéu coco.
       const r = new Group();
-      box(r, body, 0.62, 0.72, 0.7, 0, 0.36, 0); box(r, body, 0.6, 0.56, 0.66, 0.02, 1.04, 0); box(r, screen, 0.04, 0.4, 0.52, 0.33, 1.05, 0);
-      box(r, face, 0.03, 0.12, 0.07, 0.36, 1.12, -0.13); box(r, face, 0.03, 0.12, 0.07, 0.36, 1.12, 0.13); box(r, face, 0.03, 0.04, 0.24, 0.36, 0.95, 0); box(r, face, 0.03, 0.05, 0.05, 0.36, 0.98, -0.14); box(r, face, 0.03, 0.05, 0.05, 0.36, 0.98, 0.14);
-      box(r, dark, 0.72, 0.06, 0.78, 0.02, 1.35, 0); box(r, dark, 0.44, 0.26, 0.48, 0.02, 1.5, 0);
-      box(r, body, 0.6, 0.16, 0.16, 0.5, 0.5, 0.36);
+      if (side < 0) this.dog(r, paint, light);
+      else {
+        // O colega, um robô de chapéu coco.
+        box(r, body, 0.62, 0.72, 0.7, 0, 0.36, 0); box(r, body, 0.6, 0.56, 0.66, 0.02, 1.04, 0); box(r, screen, 0.04, 0.4, 0.52, 0.33, 1.05, 0);
+        box(r, face, 0.03, 0.12, 0.07, 0.36, 1.12, -0.13); box(r, face, 0.03, 0.12, 0.07, 0.36, 1.12, 0.13); box(r, face, 0.03, 0.04, 0.24, 0.36, 0.95, 0); box(r, face, 0.03, 0.05, 0.05, 0.36, 0.98, -0.14); box(r, face, 0.03, 0.05, 0.05, 0.36, 0.98, 0.14);
+        box(r, dark, 0.72, 0.06, 0.78, 0.02, 1.35, 0); box(r, dark, 0.44, 0.26, 0.48, 0.02, 1.5, 0);
+        box(r, body, 0.6, 0.16, 0.16, 0.5, 0.5, 0.36);
+      }
       r.position.set(side * 2.95, 1.5, 0); r.rotation.y = side < 0 ? 0 : Math.PI;
       const mug = new Group(), cup = new Mesh(new CylinderGeometry(0.13, 0.11, 0.26, 12), white), top = new Mesh(new CylinderGeometry(0.11, 0.11, 0.02, 12), coffee);
       cup.position.y = 0.13; top.position.y = 0.26; mug.add(cup, top); box(mug, white, 0.05, 0.14, 0.12, 0, 0.13, 0.17);
       mug.position.set(side * 1.25, 1.9, side * 0.45);
+      g.add(r, mug);
+      if (side > 0) continue;
       const text = canvas(512, 256, (c) => {
         c.fillStyle = "#ffffff"; c.beginPath(); c.roundRect(12, 12, 488, 176, 40); c.fill(); c.beginPath(); c.moveTo(220, 180); c.lineTo(256, 246); c.lineTo(300, 180); c.fill();
-        c.fillStyle = "#1c2128"; c.font = font(62); c.textAlign = "center"; c.textBaseline = "middle"; c.fillText("Está tudo bem.", 256, 102);
+        c.fillStyle = "#1c2128"; c.font = font(62); c.textAlign = "center"; c.textBaseline = "middle"; c.fillText("This is fine.", 256, 102);
       });
       const say = new Sprite(new SpriteMaterial({ map: text, transparent: true, depthWrite: false }));
-      say.scale.set(1.9, 0.95, 1); say.position.set(side * 2.95, 3.75, 0);
-      g.add(r, mug, say);
+      say.scale.set(2.5, 1.25, 1); say.position.set(-2.95, 4.25, 0);
+      g.add(say);
     }
     // Labaredas: as do alto das paredes nunca apagam; as do chão aparecem no incidente.
     const r = seeded(33), { top } = map.fires!, cone = new CylinderGeometry(0, 0.5, 1, 5, 1).translate(0, 0.5, 0), spots: { x: number; y: number; z: number; ground: boolean; h: number; s: number }[] = [];

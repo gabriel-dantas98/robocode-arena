@@ -22,7 +22,7 @@
 | ![FPS na Azure](docs/assets/fps-azure.jpg) | ![FPS na Oracle](docs/assets/fps-oracle.jpg) |
 | **Azure**, ilhas no céu: não caia | **Oracle**, a auditoria vê tudo e muda o labirinto |
 | ![FPS no Oncall](docs/assets/fps-oncall.jpg) | ![Batalha de tanques](docs/assets/tanques.jpg) |
-| **Oncall**, o fogo toma o chão e só o gráfico escapa | **Tanques**, solo ou em times |
+| **Oncall**, o fogo toma o chão e só o gráfico escapa: this is fine | **Tanques**, solo ou em times |
 
 | Modo | Pessoas | Como vence |
 |---|---|---|

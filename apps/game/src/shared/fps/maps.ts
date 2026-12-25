@@ -185,7 +185,7 @@ const oncall: B[] = [
 const bars: Mover[] = both<Mover>([-25, 10].flatMap((x, g) => [0, 1, 2, 3, 4].map((k): Mover => ({ kind: "bar", i: g * 9 + k, mat: "roof", x0: x + k * 3, y0: 0, z0: -7, x1: x + k * 3 + 3, y1: 2.3, z1: -3 }))), (v) => ({ ...v, ...spin(v), i: v.i + 20 }));
 export const ONCALL: FpsMap = {
   movers: bars,
-  id: "oncall", name: "Oncall", text: "Dentro do dashboard, de plantão. As barras sobem e descem; quando o pager toca, o fogo toma o chão. Está tudo bem.", hw: 27, hd: 21,
+  id: "oncall", name: "Oncall", text: "Dentro do dashboard, de plantão. As barras sobem e descem; quando o pager toca, o fogo toma o chão. This is fine.", hw: 27, hd: 21,
   fires: { every: 36, warn: 4, spread: 9, full: 4, reach: 58, dps: 16, top: 0.45, from: [{ name: "checkout", x: -13, z: -15 }, { name: "login", x: 15, z: -11 }, { name: "pagamentos", x: 13, z: 15 }, { name: "busca", x: -15, z: 11 }] },
   solids: [...both(oncall.map(solid), spin), solid(["deck", -6, 0, -4, 6, 1, 4]), solid(["core", -1.6, 1, -0.9, 1.6, 1.9, 0.9])],
   pads: both<Pad>([{ x: -25.5, z: -10.5, to: [-25.3, 3, -16.5] }], (p) => ({ ...p, x: -p.x, z: -p.z, to: spin3(p.to) })),
