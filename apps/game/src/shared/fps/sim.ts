@@ -1,6 +1,6 @@
 /** Simulação em primeira pessoa. O movimento e os tiros são os mesmos no navegador e no servidor. */
 import { DT, LEVEL_XP, MAX_LEVEL, MODES } from "../content";
-import { FPS, LADDER, NADE, rungOf, WEAPON_IDS, WEAPONS, type FpsMap, type FpsMapId, type Solid } from "./content";
+import { fireAt, inFire, FPS, LADDER, NADE, rungOf, WEAPON_IDS, WEAPONS, type FpsMap, type FpsMapId, type Solid } from "./content";
 import { FPS_MAPS } from "./maps";
 import { liveMap, POD, startPods, stepPods } from "./pods";
 
@@ -33,7 +33,7 @@ export type FpsPlayer = FpsBody & {
 export type FpsEvent =
   | { k: "shot"; id: number; n: number; w: number; x: number; y: number; z: number; yaw: number; pitch: number }
   | { k: "hit"; id: number; by: number; d: number; head: boolean; x: number; y: number; z: number }
-  | { k: "kill"; id: number; by: number; as: number[]; /** Arma; -1 é a granada e -2, a queda do mapa. */ w: number; head: boolean; x: number; y: number; z: number }
+  | { k: "kill"; id: number; by: number; as: number[]; /** Arma; -1 é a granada, -2 a queda do mapa e -3 o fogo. */ w: number; head: boolean; x: number; y: number; z: number }
   /** Granada lançada, com a velocidade: cada navegador refaz o voo. */
   | ({ k: "nade"; id: number; n: number } & Flight)
   | { k: "boom"; id: number; n: number; x: number; y: number; z: number }
@@ -343,9 +343,10 @@ function down(s: FpsState, t: FpsPlayer, by: FpsPlayer | null, w: number, head =
   if (lock !== by.lock) { by.lock = lock; s.events.push({ k: "gun", id: by.id, w: lock - 1 }); }
 }
 /** Caiu do mapa: a eliminação é de quem acertou por último, se foi há pouco. */
-function fall(s: FpsState, t: FpsPlayer) {
+/** O próprio mapa derruba. Quem acertou a pessoa há pouco leva a eliminação. */
+function fall(s: FpsState, t: FpsPlayer, w = -2) {
   const last = t.hurtBy.at(-1), by = last && last.tick >= s.tick - FPS.assistWindow / DT ? s.players.find((p) => p.id === last.id) : undefined;
-  down(s, t, by ?? null, -2);
+  down(s, t, by ?? null, w);
 }
 function burst(s: FpsState, o: FpsState["nades"][number]) {
   const at = { x: o.x, y: o.y + 0.15, z: o.z }, by = s.players.find((p) => p.id === o.id);
@@ -428,6 +429,7 @@ export function stepFps(s: FpsState, inputs: Map<number, FpsInput | FpsInput[]>)
   s.tick++;
   for (let i = 0; i < s.pickups.length; i++) s.pickups[i] = cool(s.pickups[i]);
   for (const b of stepPods(s, () => random(s))) for (const p of s.players) if (p.alive && touches(b, p)) lift(s.map, p, b);
+  const fire = fireAt(s.map, s.tick);
   for (const p of s.players) {
     if (!p.alive) { p.respawnT = cool(p.respawnT); if (p.respawnT <= 0) spawn(s, p); continue; }
     for (const i of [inputs.get(p.id) ?? idleFps(p.yaw)].flat()) {
@@ -439,6 +441,11 @@ export function stepFps(s: FpsState, inputs: Map<number, FpsInput | FpsInput[]>)
     }
     if (s.map.abyss && p.y < s.map.abyss) { fall(s, p); continue; }
     p.calmT += DT;
+    if (fire?.hot && p.protT <= 0 && inFire(s.map, fire.zone, p)) {
+      p.calmT = 0;
+      p.hp -= s.map.fires!.dps * DT;
+      if (p.hp <= 0) { fall(s, p, -3); continue; }
+    }
     if (p.calmT > FPS.calm) p.hp = Math.min(fpsMaxHp(p.level), p.hp + FPS.regen * DT);
     collect(s, p);
   }

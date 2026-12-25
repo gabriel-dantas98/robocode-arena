@@ -1,6 +1,6 @@
 /** Partida em primeira pessoa no navegador: junta controles, predição, cena, HUD e som. */
 import { DT, MODES, TICK_RATE } from "../../shared/content";
-import { FPS_PERKS, LADDER, sightAt, WEAPON_IDS, WEAPONS, type FpsMapId } from "../../shared/fps/content";
+import { FPS_PERKS, fireAt, inFire, LADDER, sightAt, WEAPON_IDS, WEAPONS, type FpsMapId } from "../../shared/fps/content";
 import { decodePlayer, FF, quantizeFps, type FpsSnap, type NetPlayer } from "../../shared/fps/protocol";
 import { ammoOf, fpsMaxHp, launch, sees, strike, type FpsEvent } from "../../shared/fps/sim";
 import type { PublicMember } from "../../shared/protocol";
@@ -33,6 +33,8 @@ export class FpsGame {
   private alive = false;
   /** Há um tiro próprio que ainda não foi desenhado. */
   private fresh = false;
+  /** O pager já tocou neste incidente. */ private paged = false;
+  private burnT = 0;
   private eye: "open" | "soon" | "shut" = "shut";
   /** Números dos tiros próprios já desenhados nesta partida. */
   private drawn = new Set<number>();
@@ -66,6 +68,7 @@ export class FpsGame {
     this.thrown.clear();
     this.want = this.acc = 0;
     this.eye = "shut";
+    this.paged = false; this.burnT = 0;
     this.alive = this.charging = false;
   }
   private pick(w: { slot?: number; by?: number }) {
@@ -174,6 +177,14 @@ export class FpsGame {
       if (eye === "open") { hud.announce("O oráculo vê todos", "lost", 1800); sound.alarm(); }
     }
     this.view.sight(eye === "open");
+    const fire = live || snap.r > 0 ? fireAt(this.view.map, snap.k) : null, burning = !!fire?.hot && !!b?.alive && b.protT <= 0 && inFire(this.view.map, fire.zone, b);
+    if (fire && !fire.hot && !this.paged) { hud.announce(`Pager: SEV1 em ${this.view.map.fires!.zones[fire.zone].name}`, "lost", 2200); sound.alarm(); }
+    this.paged = !!fire;
+    this.view.fire = fire;
+    if (burning && !this.burnT) { hud.announce("Está tudo bem.", "", 1500); }
+    if (burning && (this.burnT -= dt) <= 0) { this.burnT = 0.45; sound.hurt(); }
+    if (!burning) this.burnT = 0;
+    this.hud.burn(burning);
     // Medido pelos testes: do disparo ao primeiro quadro com o traçado.
     if (this.fresh) { this.fresh = false; mark("fps:tracer"); }
     sound.listener = { x: p.x, z: p.z, yaw: c.look.yaw };
@@ -229,7 +240,7 @@ export class FpsGame {
       case "kill":
         s.boom(e.x, e.z);
         if (e.id !== me) v.wreck(e.x, e.y, e.z, color(e.id));
-        if (hud.kill(e, me, e.w === -2 ? "fall" : e.w < 0 ? "fork" : WEAPON_IDS[e.w])) s.levelUp();
+        if (hud.kill(e, me, e.w === -3 ? "fire" : e.w === -2 ? "fall" : e.w < 0 ? "fork" : WEAPON_IDS[e.w])) s.levelUp();
         if (e.by === me && e.id !== me) { s.frag(); this.hud.hit(e.head, true); }
         break;
       case "nade": s.toss(e.x, e.z); v.nade(e); break;

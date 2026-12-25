@@ -21,8 +21,8 @@
 | **FPS**, no cluster em que os pods caem e sobem | **AWS us-east-1**, aberta e vertical |
 | ![FPS na Azure](docs/assets/fps-azure.jpg) | ![FPS na Oracle](docs/assets/fps-oracle.jpg) |
 | **Azure**, ilhas no céu: não caia | **Oracle**, o olho vê através das paredes |
-| ![Batalha de tanques](docs/assets/tanques.jpg) | |
-| **Tanques**, solo ou em times | |
+| ![FPS no Oncall](docs/assets/fps-oncall.jpg) | ![Batalha de tanques](docs/assets/tanques.jpg) |
+| **Oncall**, um dashboard pegando fogo: está tudo bem | **Tanques**, solo ou em times |
 
 | Modo | Pessoas | Como vence |
 |---|---|---|
@@ -84,12 +84,13 @@ Go e Terraform vêm com o robô; as outras ficam no mapa. Os números estão em 
 | On-premise | Fechado, com teto, corredores de racks e uma passarela; bom para briga de perto |
 | Azure | Ilhas no céu, ligadas por pontes e trampolins. Não há chão: a mureta segura quem anda, mas quem pula para fora está eliminado |
 | Oracle | Templo em labirinto. A cada 28 s o oráculo abre o olho por 4 s, e todos aparecem através das paredes |
+| Oncall | Dentro de um dashboard, de plantão. A cada 20 s o pager avisa e, 4 s depois, um painel pega fogo por 8 s: saia ou suba nas barras |
 
 No cluster, a cada 8 s alguns pods caem e outros sobem em lugares vagos, sempre com 3 s de aviso: vermelho vai cair, amarelo vai subir. Quem estiver no lugar de um pod novo sobe com ele. De cinco em cinco trocas, um node sai do ar, perde todos os pods e volta duas trocas depois. As regras ficam em `src/shared/fps/pods.ts`.
 
 Na Azure, a queda conta para quem acertou você nos 6 s anteriores. Se ninguém acertou, ninguém pontua. O mapa define a altura mortal em `abyss`.
 
-Na Oracle, um aviso aparece 3 s antes de o olho abrir. O horário sai do relógio da partida (`sight` no mapa), então vale igual para todos, bots inclusive.
+Na Oracle, um aviso aparece 3 s antes de o olho abrir. O horário sai do relógio da partida (`sight` no mapa), então vale igual para todos, bots inclusive. O fogo do Oncall funciona do mesmo jeito (`fires`) e, como a queda na Azure, conta para quem acertou por último.
 
 O jogo rápido sorteia o mapa, e a sala deixa escolher. As plantas ficam em `src/shared/fps/maps.ts` (a do cluster, em `content.ts`) e a aparência em `src/client/fps/themes.ts`.
 

@@ -230,7 +230,7 @@ export class Hud {
     const alone = !this.people.has(by) || by === id, falls = (this.falls.get(id) ?? 0) + 1;
     this.falls.set(id, falls);
     if (!alone) this.falls.set(by, 0);
-    const error = errorOf({ ...e, tech: alone && tech !== "fall" ? undefined : tech, falls }), tag = el("code", {}, error);
+    const error = errorOf({ ...e, tech: alone && tech !== "fall" && tech !== "fire" ? undefined : tech, falls }), tag = el("code", {}, error);
     const li = alone ? el("li", {}, name(id), " caiu ", tag) : el("li", { cls: by === me ? "mine" : id === me ? "lost" : "" }, name(by), " derrubou ", name(id), " ", tag);
     this.feed.prepend(li);
     while (this.feed.children.length > 5) this.feed.lastElementChild!.remove();

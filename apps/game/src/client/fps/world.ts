@@ -1,5 +1,5 @@
 /** Cenário em 3D do cluster: cada caixa da simulação vira um bloco com textura em metros. */
-import { AdditiveBlending, BackSide, BoxGeometry, BufferAttribute, CylinderGeometry, DoubleSide, Group, IcosahedronGeometry, NormalBlending, Mesh, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, RepeatWrapping, RingGeometry, SphereGeometry, InstancedMesh, Matrix4, type BufferGeometry, type Texture } from "three";
+import { AdditiveBlending, BackSide, BoxGeometry, BufferAttribute, CylinderGeometry, DoubleSide, Group, IcosahedronGeometry, NormalBlending, Mesh, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, RepeatWrapping, RingGeometry, SphereGeometry, InstancedMesh, Matrix4, Sprite, SpriteMaterial, type BufferGeometry, type Texture } from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { WEAPONS, type FpsMap, type Solid } from "../../shared/fps/content";
 import { ENDING, nodeAt, PENDING, startPods, UP, VAGO } from "../../shared/fps/pods";
@@ -54,6 +54,8 @@ export class FpsWorld {
   /** O olho está aberto. */ open = false;
   /** Vento: põe cada nuvem no lugar dela neste instante. */
   private drift: ((time: number) => void) | null = null;
+  private blaze: ((time: number, dt: number) => void) | null = null;
+  /** Incidente em curso. */ fire: { zone: number; hot: boolean } | null = null;
   private live = "";
   private time = 0;
 
@@ -134,6 +136,7 @@ export class FpsWorld {
       this.setPods(startPods(map) + "-");
       for (const p of this.pods) p.size = p.to;
     }
+    if (map.fires) this.warRoom(map);
     for (const p of map.pads) {
       const base = new Mesh(new CylinderGeometry(0.95, 1.05, 0.08, 14), new MeshStandardMaterial({ color: "#1c2740", roughness: 0.5, metalness: 0.5 }));
       base.position.set(p.x, (p.y ?? 0) + 0.04, p.z);
@@ -158,6 +161,63 @@ export class FpsWorld {
       g.add(root, ring);
       this.guns.push({ root, gun, ring });
     }
+  }
+  /** O plantão: a mesa com café, quem jura que está tudo bem e o fogo dos incidentes. */
+  private warRoom(map: FpsMap) {
+    const g = this.group, paint = (color: string) => new MeshStandardMaterial({ color, roughness: 0.8, flatShading: true }), light = (color: string) => new MeshBasicMaterial({ color });
+    const box = (parent: Group, m: MeshStandardMaterial | MeshBasicMaterial, w: number, h: number, d: number, x: number, y: number, z: number) => { const b = new Mesh(new BoxGeometry(w, h, d), m); b.position.set(x, y, z); b.castShadow = true; parent.add(b); };
+    const body = paint("#8d99a8"), dark = paint("#23282f"), screen = light("#10161c"), face = light("#ffd76a"), white = paint("#f4f1ea"), coffee = light("#3a2012");
+    for (const side of [-1, 1]) {
+      // Um robô de plantão, sentado, de chapéu coco.
+      const r = new Group();
+      box(r, body, 0.62, 0.72, 0.7, 0, 0.36, 0); box(r, body, 0.6, 0.56, 0.66, 0.02, 1.04, 0); box(r, screen, 0.04, 0.4, 0.52, 0.33, 1.05, 0);
+      box(r, face, 0.03, 0.12, 0.07, 0.36, 1.12, -0.13); box(r, face, 0.03, 0.12, 0.07, 0.36, 1.12, 0.13); box(r, face, 0.03, 0.04, 0.24, 0.36, 0.95, 0); box(r, face, 0.03, 0.05, 0.05, 0.36, 0.98, -0.14); box(r, face, 0.03, 0.05, 0.05, 0.36, 0.98, 0.14);
+      box(r, dark, 0.72, 0.06, 0.78, 0.02, 1.35, 0); box(r, dark, 0.44, 0.26, 0.48, 0.02, 1.5, 0);
+      box(r, body, 0.6, 0.16, 0.16, 0.5, 0.5, 0.36);
+      r.position.set(side * 2.95, 1.5, 0); r.rotation.y = side < 0 ? 0 : Math.PI;
+      const mug = new Group(), cup = new Mesh(new CylinderGeometry(0.13, 0.11, 0.26, 12), white), top = new Mesh(new CylinderGeometry(0.11, 0.11, 0.02, 12), coffee);
+      cup.position.y = 0.13; top.position.y = 0.26; mug.add(cup, top); box(mug, white, 0.05, 0.14, 0.12, 0, 0.13, 0.17);
+      mug.position.set(side * 1.25, 1.9, side * 0.45);
+      const text = canvas(512, 256, (c) => {
+        c.fillStyle = "#ffffff"; c.beginPath(); c.roundRect(12, 12, 488, 176, 40); c.fill(); c.beginPath(); c.moveTo(220, 180); c.lineTo(256, 246); c.lineTo(300, 180); c.fill();
+        c.fillStyle = "#1c2128"; c.font = font(62); c.textAlign = "center"; c.textBaseline = "middle"; c.fillText("Está tudo bem.", 256, 102);
+      });
+      const say = new Sprite(new SpriteMaterial({ map: text, transparent: true, depthWrite: false }));
+      say.scale.set(1.9, 0.95, 1); say.position.set(side * 2.95, 3.75, 0);
+      g.add(r, mug, say);
+    }
+    // Labaredas: as do alto das paredes nunca apagam; as do chão aparecem no incidente.
+    const r = seeded(33), { zones, top } = map.fires!, cone = new CylinderGeometry(0, 0.5, 1, 5, 1).translate(0, 0.5, 0), spots: { x: number; y: number; z: number; zone: number; h: number; s: number }[] = [];
+    for (let x = -map.hw; x < map.hw; x += 1.7) for (const z of [-map.hd - 0.5, map.hd + 0.5]) spots.push({ x: x + r(), y: 7, z, zone: -1, h: 0.9 + r() * 1.5, s: r() * 9 });
+    for (let z = -map.hd; z < map.hd; z += 1.7) for (const x of [-map.hw - 0.5, map.hw + 0.5]) spots.push({ x, y: 7, z: z + r(), zone: -1, h: 0.9 + r() * 1.5, s: r() * 9 });
+    zones.forEach(({ at: [x0, z0, x1, z1] }, zone) => {
+      for (let x = x0 + 0.8; x < x1; x += 1.5) for (let z = z0 + 0.8; z < z1; z += 1.5) {
+        const px = x + (r() - 0.5) * 0.9, pz = z + (r() - 0.5) * 0.9;
+        if (!map.solids.some((s) => s.y0 < top && px > s.x0 - 0.3 && px < s.x1 + 0.3 && pz > s.z0 - 0.3 && pz < s.z1 + 0.3)) spots.push({ x: px, y: 0, z: pz, zone, h: 0.7 + r() * 0.7, s: r() * 9 });
+      }
+    });
+    const outer = new InstancedMesh(cone, new MeshBasicMaterial({ color: "#ff5a1a", transparent: true, opacity: 0.62, depthWrite: false }), spots.length), inner = new InstancedMesh(cone, light("#ffd257"), spots.length), m = new Matrix4();
+    outer.frustumCulled = inner.frustumCulled = false;
+    const floors = zones.map(({ at: [x0, z0, x1, z1] }) => {
+      const p = new Mesh(new PlaneGeometry(x1 - x0, z1 - z0).rotateX(-Math.PI / 2).translate((x0 + x1) / 2, 0.03, (z0 + z1) / 2), new MeshBasicMaterial({ color: "#ff3b2e", transparent: true, opacity: 0, depthWrite: false }));
+      p.visible = false; g.add(p);
+      return p;
+    });
+    g.add(outer, inner);
+    let heat = 0, last = -1;
+    this.blaze = (time, dt) => {
+      const f = this.fire;
+      if (f) last = f.zone;
+      heat += ((f?.hot ? 1 : 0) - heat) * (1 - Math.exp(-dt * 6));
+      floors.forEach((p, i) => { p.visible = i === last && (!!f || heat > 0.02); (p.material as MeshBasicMaterial).opacity = f && !f.hot ? 0.22 + 0.2 * Math.sin(time * 9) : heat * 0.62; });
+      spots.forEach((s, i) => {
+        const on = s.zone < 0 ? 1 : s.zone === last ? heat : 0, h = on < 0.02 ? 0 : s.h * on * (0.75 + 0.35 * Math.sin(time * 7 + s.s) + 0.15 * Math.sin(time * 17 + s.s * 3));
+        outer.setMatrixAt(i, m.makeScale(h * 0.62, h, h * 0.62).setPosition(s.x, s.y, s.z));
+        inner.setMatrixAt(i, m.makeScale(h * 0.4, h * 0.62, h * 0.4).setPosition(s.x + 0.05, s.y, s.z + 0.05));
+      });
+      outer.instanceMatrix.needsUpdate = inner.instanceMatrix.needsUpdate = true;
+    };
+    this.blaze(0, 1);
   }
   /** Mapa sem chão: um mar de nuvens embaixo e a rocha que sustenta cada ilha. */
   private clouds(tex: Texture, map: FpsMap) {
@@ -215,6 +275,7 @@ export class FpsWorld {
   update(dt: number, pickups: string, eye: { x: number; y: number; z: number }) {
     this.time += dt;
     this.sky.position.set(eye.x, 0, eye.z);
+    this.blaze?.(this.time, dt);
     if (this.drift) { this.drift(this.time); this.sky.rotation.y = this.time * 0.004; }
     if (this.alert) this.alert.emissiveIntensity = 0.4 + 0.4 * Math.sin(this.time * 9);
     if (this.eye) this.eye.emissiveIntensity = this.open ? 1.6 + 0.6 * Math.sin(this.time * 10) : 0.25;

@@ -18,8 +18,9 @@ export class FpsHud {
   private hint = el("div", { cls: "hint", hidden: true }, "Clique para mirar com o mouse");
   private scope = el("div", { cls: "scope", hidden: true });
   private low = el("div", { cls: "lowhp" });
+  private fire = el("div", { cls: "burning", hidden: true });
   private numbers: { e: HTMLElement; x: number; y: number; z: number; life: number }[] = [];
-  readonly root = el("div", { cls: "fps" }, this.low, this.scope, this.tags, this.cross, el("div", { cls: "arms" }, this.dash), el("div", { cls: "belt" }, this.slots, this.nade), this.ladder, this.hint);
+  readonly root = el("div", { cls: "fps" }, this.low, this.fire, this.scope, this.tags, this.cross, el("div", { cls: "arms" }, this.dash), el("div", { cls: "belt" }, this.slots, this.nade), this.ladder, this.hint);
 
   constructor(parent: HTMLElement) { parent.prepend(this.root); }
   private set(k: string, v: unknown, f: () => void) { if (this.cache.get(k) !== v) { this.cache.set(k, v); f(); } }
@@ -86,6 +87,7 @@ export class FpsHud {
       return true;
     });
   }
+  burn(on: boolean) { this.set("burn", on, () => { this.fire.hidden = !on; }); }
   damage(x: number, y: number, z: number, d: number, head: boolean) {
     const e = el("div", { cls: `dmg ${head ? "head" : ""}` }, d);
     this.tags.append(e);

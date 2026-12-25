@@ -327,6 +327,7 @@ table { border-collapse: collapse; width: 100%; }
 .hint { position: absolute; left: 50%; top: 58%; transform: translateX(-50%); padding: 8px 18px; background: #0a1016d8; font-weight: 600; white-space: nowrap; }
 .scope { position: absolute; inset: 0; background: linear-gradient(#000, #000) center / 1.5px 100% no-repeat, linear-gradient(#000, #000) center / 100% 1.5px no-repeat, radial-gradient(circle at center, #0000 41vh, #05080c 41.4vh); }
 .lowhp { position: absolute; inset: 0; opacity: 0; background: radial-gradient(#0000 52%, #a3171780 130%); }
+.burning { position: absolute; inset: 0; background: linear-gradient(#0000 45%, #ff5a1f8c 100%), radial-gradient(#0000 55%, #ff7a1f66 120%); }
 .dmg { position: absolute; left: 0; top: 0; font-size: 21px; font-weight: 800; will-change: transform; }
 .dmg.head { font-size: 27px; color: #ffd43b; }
 @media (max-width: 860px) { .belt { width: 148px; } .slot { padding-inline: 8px; font-size: 14px; } }

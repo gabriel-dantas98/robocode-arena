@@ -2,11 +2,12 @@
 import type { ClassId } from "./content";
 
 export const COMMON = ["NullPointerException", "OOMKilled", "Segmentation fault", "Stack overflow", "SIGKILL", "502 Bad Gateway", "Connection refused"];
-/** O que derruba: uma arma, a granada ou a queda do mapa. */
-export type Tech = ClassId | "fork" | "fall";
+/** O que derruba: uma arma, a granada, a queda do mapa ou o fogo do plantão. */
+export type Tech = ClassId | "fork" | "fall" | "fire";
 /** Erros típicos da tecnologia que derrubou. */
 export const ERRORS: Record<Tech, string[]> = {
   fall: ["Region unavailable", "503 Service Unavailable", "SkuNotAvailable"],
+  fire: ["Error budget exhausted", "SEV1", "SLO violated", "Está tudo bem"],
   fork: ["fork: Resource temporarily unavailable", "pids.max exceeded", ":(){ :|:& };:"],
   go: ["nil pointer dereference", "all goroutines are asleep", "context deadline exceeded"],
   rust: ["panicked at unwrap()", "borrow of moved value", "index out of bounds"],
@@ -28,7 +29,7 @@ export function errorOf(o: { id: number; by: number; x: number; z: number; tech?
   if (o.falls >= LOOP) return "CrashLoopBackOff";
   if (o.head) return "Kernel panic";
   const list = [...(o.tech ? ERRORS[o.tech] : []), ...COMMON], seed = mix(Math.round(o.x * 100) * 31 + Math.round(o.z * 100) * 17 + o.id * 7 + o.by * 13);
-  // Dois terços das vezes, o erro é da tecnologia; na queda do mapa, sempre.
-  const own = o.tech && (o.tech === "fall" || seed % 3) ? ERRORS[o.tech].length : list.length;
+  // Dois terços das vezes, o erro é da tecnologia; na queda do mapa e no fogo, sempre.
+  const own = o.tech && (o.tech === "fall" || o.tech === "fire" || seed % 3) ? ERRORS[o.tech].length : list.length;
   return list[Math.floor(seed / 3) % own];
 }

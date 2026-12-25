@@ -1,12 +1,20 @@
 /** Bots do modo em primeira pessoa: navegam pelos dois andares e devolvem a mesma entrada de uma pessoa. */
 import { angleDiff } from "../sim";
 import { DT, type BotLevel } from "../content";
-import { FPS, FPS_BOTS, NADE, sightAt, WEAPON_IDS, WEAPONS, type FpsMap, type FpsPickup, type WeaponId } from "./content";
+import { fireAt, FPS, FPS_BOTS, inFire, NADE, sightAt, WEAPON_IDS, WEAPONS, type FpsMap, type FpsPickup, type WeaponId } from "./content";
 import { ammoOf, fpsMaxHp, idleFps, sees, stuck, type FpsInput, type FpsPlayer, type FpsState } from "./sim";
 
 type Pt = { x: number; y: number; z: number };
 const dy = (a: Pt, b: Pt) => a.y - b.y;
 type Edge = { to: number; cost: number; jump: boolean };
+
+/** Pontos da grade dentro de cada área que pega fogo. */
+const burning = new WeakMap<FpsMap, Uint8Array[]>();
+function hotOf(m: FpsMap, zone: number) {
+  let all = burning.get(m);
+  if (!all) burning.set(m, (all = m.fires!.zones.map((_, i) => Uint8Array.from(navOf(m).nodes, (n) => +inFire(m, i, n)))));
+  return all[zone];
+}
 
 /** Grade de 1 m com um ponto por piso em que se cabe em pé. */
 export class FpsNav {
@@ -133,6 +141,10 @@ export class FpsBot {
   private err = { a: 0, p: 0, at: 0 };
   private yaw = 0; private pitch = 0;
   private stillFor = 0;
+  /** Pontos da grade que estão pegando fogo, ou quase. */
+  private hot: Uint8Array | undefined;
+  private wasHot = false;
+  private fleeing = false;
   /** Última vez em que usou o olho do mapa. */
   private told = 0;
   private was: Pt = { x: 0, y: 0, z: 0 };
@@ -168,6 +180,18 @@ export class FpsBot {
       }
     }
     const foe = s.players.find((t) => t.id === this.foe && t.alive);
+    // Incidente: quem está na área sai para o lugar seguro mais perto. O estagiário só acredita quando já está queimando.
+    const fire = fireAt(s.map, s.tick);
+    this.hot = fire && (fire.hot || this.level !== "intern") ? hotOf(s.map, fire.zone) : undefined;
+    const stay = !!fire && !!this.hot && inFire(s.map, fire.zone, me);
+    if (stay && !this.fleeing) {
+      const nodes = navOf(s.map).nodes;
+      let best = -1, bestD = Infinity;
+      for (let k = 0; k < nodes.length; k++) { const d = this.hot![k] ? Infinity : Math.hypot(nodes[k].x - me.x, nodes[k].z - me.z) + Math.abs(nodes[k].y - me.y) * 2; if (d < bestD) { bestD = d; best = k; } }
+      if (best >= 0) { this.goal = nodes[best]; this.goalAt = s.tick + 60 * 4; this.planAt = 0; }
+    }
+    if (this.hot && !stay && !this.wasHot) this.planAt = 0;
+    this.fleeing = stay; this.wasHot = !!this.hot;
 
     this.travel(s, me, !!foe);
     let dirX = 0, dirZ = 0;
@@ -190,7 +214,7 @@ export class FpsBot {
       // Contorna o alvo sem abandonar o caminho.
       const ax = dx / (d || 1), az = dz / (d || 1), gun = WEAPON_IDS[me.weapon], keep = KEEP[gun] ?? 11, push = d > keep + 3 ? 0.5 : d < keep - 3 ? -0.8 : 0;
       // Indo buscar um item, segue o caminho e só ginga.
-      const errand = !!this.goal && "kind" in this.goal && !!next, go = errand ? 1 : 0.7, dodge = L.strafe * (errand ? 0.35 : 1);
+      const errand = (this.fleeing || (!!this.goal && "kind" in this.goal)) && !!next, go = errand ? 1 : 0.7, dodge = L.strafe * (errand ? 0.35 : 1);
       dirX = dirX * go + (-az * this.side + ax * (errand ? 0 : push)) * dodge;
       dirZ = dirZ * go + (ax * this.side + az * (errand ? 0 : push)) * dodge;
       const melee = !!WEAPONS[gun].arc;
@@ -252,7 +276,9 @@ export class FpsBot {
     }
     if (s.tick >= this.planAt && me.ground) {
       this.planAt = s.tick + 70 + Math.floor(this.rand() * 30);
-      this.route = nav.path(me, this.goal, shutOf(s.map));
+      // Fora do fogo, não entra nele; dentro, o caminho até a saída passa por onde der.
+      const hot = this.fleeing ? undefined : this.hot, blocked = shutOf(s.map);
+      this.route = nav.path(me, this.goal, hot ?? blocked);
       if (!this.route.length) this.goal = null;
     }
   }

@@ -19,6 +19,8 @@ const panel = (g: G, n: number, base: string, line: string) => {
 };
 const tile = (n: number, f: (g: G) => void) => () => canvas(n, n, f);
 const word = (g: G, text: string, x: number, y: number, px: number, color: string) => { g.fillStyle = color; g.font = font(px); g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(text, x, y); };
+/** Moldura de um painel, com a grade ao fundo. */
+const chart = (g: G, n: number) => { panel(g, n, "#20252c", "#4a5462"); g.fillStyle = "#2d343d"; for (let i = 1; i < 6; i++) { g.fillRect(n * 0.05, (n * i) / 6, n * 0.9, n / 170); g.fillRect((n * i) / 6, n * 0.14, n / 170, n * 0.8); } };
 const rack = (seed: number, base: string, unit: string, cables: string[] = []) => tile(256, (g) => {
   const r = seeded(seed);
   panel(g, 256, base, "#10161f");
@@ -268,5 +270,52 @@ export const FPS_THEMES: Record<FpsMapId, FpsTheme> = {
     },
     trim: "#ff6a4d", label: "#ffe3c4", ground: "#241a3a",
     fog: ["#6a4f7c", 40, 170], hemi: ["#dcd6ff", "#8a6f7c", 2.2], sun: ["#ffe6c8", 2.5, -16, 34, 10],
+  },
+  // Tema escuro de dashboard, com o fogo como luz quente.
+  oncall: {
+    tex: {
+      wall: tile(512, (g) => {
+        // Painel de séries temporais.
+        chart(g, 512); word(g, "p99", 62, 40, 34, "#d8d9da"); g.fillStyle = "#6e7680"; g.fillRect(104, 34, 150, 12);
+        const r = seeded(21), line = (c: string, y: number, amp: number, up: number) => {
+          g.strokeStyle = c; g.lineWidth = 7; g.beginPath();
+          for (let i = 0; i <= 24; i++) g.lineTo(28 + i * 19, y - (i > 15 ? (i - 15) * up : 0) - r() * amp);
+          g.stroke();
+        };
+        line("#5794f2", 420, 34, 2); line("#73bf69", 350, 46, 0); line("#f2cc0c", 400, 40, 26);
+        g.fillStyle = "#f2495c"; for (let x = 24; x < 490; x += 36) g.fillRect(x, 168, 22, 6);
+      }),
+      deck: tile(256, (g) => { panel(g, 256, "#3a4350", "#222830"); g.fillStyle = "#434d5b"; g.fillRect(10, 10, 236, 236); g.fillStyle = "#4e5969"; for (let i = 1; i < 4; i++) { g.fillRect(i * 64 - 2, 10, 3, 236); g.fillRect(10, i * 64 - 2, 236, 3); } }),
+      step: tile(256, (g) => { panel(g, 256, "#73bf69", "#37872d"); g.fillStyle = "#5fae55"; for (let i = 0; i < 4; i++) g.fillRect(6, i * 64 + 34, 244, 24); g.fillStyle = "#c8f2c2"; for (let i = 0; i < 4; i++) g.fillRect(0, i * 64, 256, 7); }),
+      rack: tile(512, (g) => {
+        // Uma faixa do flame graph por meio metro.
+        const r = seeded(8), names = ["main()", "handle()", "query()", "retry()", "retry()", "sleep()", "json()", "log()"];
+        g.fillStyle = "#1a1512"; g.fillRect(0, 0, 512, 512);
+        for (let y = 0; y < 4; y++) for (let x = 0; x < 512;) { const w = Math.min(512 - x, 110 + Math.floor(r() * 150)); g.fillStyle = ["#ff9830", "#f2703a", "#ffb357", "#e8563a", "#f2cc0c"][Math.floor(r() * 5)]; g.fillRect(x + 2, y * 128 + 2, w - 4, 124); if (w > 100) word(g, names[Math.floor(r() * 8)], x + w / 2, y * 128 + 66, 30, "#2a1408"); x += w; }
+      }),
+      pod: tile(256, (g) => {
+        // Número grande: o SLO do mês.
+        chart(g, 256); g.fillStyle = "#73bf69"; g.fillRect(14, 14, 228, 228); g.fillStyle = "#5fae55"; g.beginPath(); g.moveTo(14, 242); [200, 212, 190, 204, 176, 196, 184].forEach((y, i) => g.lineTo(14 + i * 38, y)); g.lineTo(242, 242); g.fill();
+        word(g, "99,9%", 128, 112, 70, "#0f2a0c"); word(g, "uptime", 128, 164, 28, "#1c4217");
+      }),
+      rail: tile(64, (g) => { panel(g, 64, "#4a5360", "#2b323b"); g.fillStyle = "#f2495c"; g.fillRect(0, 0, 64, 9); }),
+      core: tile(512, (g) => { g.fillStyle = "#a9713f"; g.fillRect(0, 0, 512, 512); for (let i = 0; i < 6; i++) { g.fillStyle = i % 2 ? "#b67c47" : "#9c6637"; g.fillRect(0, i * 86, 512, 82); } }),
+      roof: tile(64, (g) => panel(g, 64, "#4a5360", "#2b323b")),
+    },
+    floor(g, r) {
+      g.fillStyle = "#1c2128"; g.fillRect(0, 0, 1024, 1024);
+      for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) {
+        g.fillStyle = ["#39424e", "#3d4754", "#353e49"][Math.floor(r() * 3)]; g.fillRect(x * 256 + 5, y * 256 + 5, 246, 246);
+        g.fillStyle = "#475261"; for (let i = 1; i < 4; i++) { g.fillRect(x * 256 + 5, y * 256 + i * 64, 246, 2); g.fillRect(x * 256 + i * 64, y * 256 + 5, 2, 246); }
+      }
+    },
+    sky: ["#15100f", "#4a1f14", "#d8602a", "#2a1510"],
+    far(g, r) {
+      // Fumaça no alto e labaredas no horizonte.
+      for (let i = 0; i < 40; i++) { const x = r() * 1024, y = 30 + r() * 130, w = 50 + r() * 90; for (const dx of [-1024, 0, 1024]) { g.fillStyle = "rgba(20,14,14,.22)"; g.beginPath(); g.ellipse(x + dx, y, w, w * 0.32, 0, 0, 7); g.fill(); } }
+      for (const [c, h] of [["#e8562a", 74], ["#ff9830", 48], ["#ffd76a", 26]] as const) { g.fillStyle = c; for (let x = 0; x < 1024; x += 32) { const k = h * (0.6 + r() * 0.8); g.beginPath(); g.moveTo(x - 6, 262); g.quadraticCurveTo(x + 4, 262 - k * 0.6, x + 18, 262 - k); g.quadraticCurveTo(x + 24, 262 - k * 0.4, x + 40, 262); g.fill(); } }
+    },
+    trim: "#73bf69", label: "#ffffff", ground: "#1c2128",
+    fog: ["#6b3524", 45, 190], hemi: ["#fff0e2", "#8b93a5", 2.6], sun: ["#ffd9a8", 2.3, -14, 34, 12],
   },
 };

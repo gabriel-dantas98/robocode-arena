@@ -153,6 +153,7 @@ export class FpsView {
     for (const [id, e] of this.robots) if (!seen.has(id)) { this.scene.remove(e.robot.root); e.robot.dispose(); this.robots.delete(id); }
   }
 
+  set fire(f: { zone: number; hot: boolean } | null) { this.world.fire = f; }
   /** O olho do mapa abriu ou fechou: silhuetas de todos, por cima das paredes. */
   sight(open: boolean) {
     this.world.open = open;

@@ -155,4 +155,32 @@ export const ORACLE: FpsMap = {
   labels: both([{ text: "auditoria", x: -9.5, y: 5, z: -19.95, turn: 0 }, { text: "por núcleo", x: 10.5, y: 5, z: -19.95, turn: 0 }], (l) => ({ ...l, text: l.text === "auditoria" ? "sem desconto" : "3 bilhões", x: -l.x, z: -l.z, turn: Math.PI })),
 };
 
-export const FPS_MAPS: Record<FpsMapId, FpsMap> = { cluster: CLUSTER, aws: AWS, onprem: ONPREM, azure: AZURE, oracle: ORACLE };
+// ───────────── Oncall: dentro de um dashboard, em pleno incidente ─────────────
+
+const oncall: B[] = [
+  ["wall", -28, 0, -22, 28, 7, -21], ["wall", -28, 0, -22, -27, 7, 22],
+  // Página de status, a 3 m, com um gráfico de barras como escada.
+  ["deck", -27, 2.6, -21, -20, 3, -14], ...stairs(-20, -21, 3, 2.5, "e"), ["rail", -24, 3, -14.3, -20, 4, -14], ["pod", -23, 3, -17.6, -21.5, 4.2, -16.1],
+  // Flame graph: três andares, um dentro do outro.
+  ["rack", 8, 0, -19, 21, 1, -16], ["rack", 10, 1, -19, 18, 2, -16], ["rack", 12, 2, -19, 16, 3, -16],
+  // Barras no meio do lado: dá para subir andando.
+  ["step", -25, 0, -6, -23, 0.5, -3], ["step", -23, 0, -6, -21, 1, -3], ["step", -21, 0, -6, -19, 1.5, -3], ["step", -19, 0, -6, -17, 2, -3],
+  // Painéis soltos.
+  ["wall", -13, 0, -13, -5, 4, -12.4], ["wall", 4, 0, -12, 12, 4, -11.4], ["wall", -13, 0, -9, -12.4, 4, -3], ["wall", 17, 0, -12, 17.6, 4, -5],
+  ["pod", -9, 0, -8, -7.5, 1.2, -6.5], ["pod", 10, 0, -7.5, 12, 2, -5.5], ["pod", 22.5, 0, -10, 24, 1.2, -8.5], ["pod", -2, 0, -18.5, 1, 1.2, -17], ["pod", -11, 0, -18, -9, 2, -16], ["pod", 23.5, 0, -17, 25, 1.2, -15.5],
+  // Sala de guerra, no centro: a mesa e as cadeiras de quem está de plantão.
+  ["step", -3, 0, -5, 3, 0.5, -4], ["step", -7, 0, -2, -6, 0.5, 2], ["rail", -3.4, 1, -0.5, -2.5, 1.5, 0.5],
+];
+export const ONCALL: FpsMap = {
+  id: "oncall", name: "Oncall", text: "Dentro do dashboard, de plantão. O pager toca, um painel pega fogo: suba nas barras ou saia. Está tudo bem.", hw: 27, hd: 21,
+  fires: { every: 20, warn: 4, lasts: 8, dps: 16, top: 0.45, zones: [{ name: "checkout", at: [-27, -21, -4, -9] }, { name: "login", at: [4, -21, 27, -9] }, { name: "pagamentos", at: [4, 9, 27, 21] }, { name: "busca", at: [-27, 9, -4, 21] }] },
+  solids: [...both(oncall.map(solid), spin), solid(["deck", -6, 0, -4, 6, 1, 4]), solid(["core", -1.6, 1, -0.9, 1.6, 1.9, 0.9])],
+  pads: both<Pad>([{ x: -25.5, z: -10.5, to: [-25.3, 3, -16.5] }], (p) => ({ ...p, x: -p.x, z: -p.z, to: spin3(p.to) })),
+  pickups: [{ x: 0, y: 1.9, z: 0, kind: "lambda" }, ...twin([
+    { x: -9.5, y: 0, z: -10.7, kind: "rust" }, { x: -25.5, y: 3, z: -19.5, kind: "docker" }, { x: 14, y: 3, z: -17.5, kind: "otel" }, { x: -15.2, y: 0, z: -6, kind: "python" },
+    { x: 20.5, y: 0, z: -13.5, kind: "kubernetes" }, { x: -18, y: 2, z: -4.5, kind: "prometheus" }, { x: 3, y: 0, z: -19, kind: "health" }, { x: -21, y: 0, z: -0.8, kind: "health" }])],
+  spawns: spots([[-22, 3, -19.5], [24.5, 0, -19], [-6.5, 0, -19.5], [6.5, 0, -14.5], [-16, 0, -14.5], [14.5, 0, -8.5]]),
+  labels: both([{ text: "checkout", x: -13, y: 5.6, z: -20.95, turn: 0 }, { text: "login", x: 15.5, y: 5.6, z: -20.95, turn: 0 }], (l) => ({ ...l, text: l.text === "checkout" ? "pagamentos" : "busca", x: -l.x, z: -l.z, turn: Math.PI })),
+};
+
+export const FPS_MAPS: Record<FpsMapId, FpsMap> = { cluster: CLUSTER, aws: AWS, onprem: ONPREM, azure: AZURE, oracle: ORACLE, oncall: ONCALL };
