@@ -2,6 +2,7 @@
 import { DT, LEVEL_XP, MAX_LEVEL, MODES } from "../content";
 import { fireAt, inFire, FPS, LADDER, NADE, rungOf, WEAPON_IDS, WEAPONS, type FpsMap, type FpsMapId, type Solid } from "./content";
 import { FPS_MAPS } from "./maps";
+import { mapAt, portalFor, PORTAL, beside, through } from "./live";
 import { liveMap, POD, startPods, stepPods } from "./pods";
 
 export type FpsInput = {
@@ -41,6 +42,8 @@ export type FpsEvent =
   | { k: "pickup"; id: number; i: number }
   | { k: "dash"; id: number; x: number; y: number; z: number }
   | { k: "pad"; id: number; x: number; y: number; z: number }
+  /** Atravessou um portal e saiu neste ponto. */
+  | { k: "warp"; id: number; from: number; to: number; x: number; y: number; z: number }
   | { k: "level"; id: number; level: number }
   /** Gun Game: passou para a arma `w`. */
   | { k: "gun"; id: number; w: number }
@@ -56,7 +59,7 @@ export type FpsState = {
 };
 
 export function createFps(o: { seed: number; duration?: number; goal?: number; mode?: "fps" | "gungame"; map?: FpsMapId }): FpsState {
-  const base = FPS_MAPS[o.map ?? "cluster"], pods = startPods(base), map = liveMap(base, pods), mode = MODES[o.mode ?? "fps"], guns = o.mode === "gungame";
+  const base = FPS_MAPS[o.map ?? "cluster"], pods = startPods(base), map = mapAt(liveMap(base, pods), 0), mode = MODES[o.mode ?? "fps"], guns = o.mode === "gungame";
   return {
     guns,
     map, tick: 0, time: o.duration ?? mode.duration, goal: o.goal ?? mode.goal, overtime: false, over: false, winner: -1,
@@ -117,6 +120,17 @@ function walk(m: FpsMap, b: FpsBody, dx: number, dz: number) {
   if (hz) b.vz = 0;
 }
 
+/** Peça móvel que cresceu no lugar do corpo: a barra leva para cima; a partição empurra para o lado livre mais perto. */
+function ride(m: FpsMap, b: FpsBody) {
+  for (const s of m.moving ?? []) {
+    if (!touches(s, b)) continue;
+    if (s.kind === "bar" && s.y1 - b.y <= 0.6) { b.y = s.y1; b.vy = Math.max(0, b.vy); b.ground = b.vy <= 0; continue; }
+    const r = FPS.half + EPS, sides = [{ x: s.x0 - r, z: b.z }, { x: s.x1 + r, z: b.z }, { x: b.x, z: s.z0 - r }, { x: b.x, z: s.z1 + r }].map((q) => ({ ...q, y: b.y }));
+    const to = sides.filter((q) => !stuck(m, q)).sort((q, w) => Math.hypot(q.x - b.x, q.z - b.z) - Math.hypot(w.x - b.x, w.z - b.z))[0];
+    Object.assign(b, to ?? { y: s.y1, ground: true });
+  }
+}
+
 // ───────────────────────── movimento e gatilho ─────────────────────────
 
 /** Granada no ar. */
@@ -129,6 +143,13 @@ export function launch(b: FpsBody): Flight {
 export function fly(m: FpsMap, o: Flight): number {
   const r = NADE.half;
   let knock = 0;
+  for (const s of m.moving ?? []) if (o.x > s.x0 - r && o.x < s.x1 + r && o.z > s.z0 - r && o.z < s.z1 + r && o.y > s.y0 && o.y < s.y1 + r) o.y = s.y1 + r + EPS;
+  const gate = portalFor(m, o, o.vx, o.vz, 0.3, 0);
+  if (gate >= 0) {
+    const a = m.portals![gate], b = m.portals![m.links![gate]], t = through(a, b), { lat } = beside(a, o), c = Math.cos(b.yaw), s = Math.sin(b.yaw);
+    [o.vx, o.vz] = t.dir(o.vx, o.vz);
+    o.x = b.x + c * 0.35 + s * lat; o.y += b.y - a.y; o.z = b.z + s * 0.35 - c * lat;
+  }
   o.vy -= NADE.gravity * DT;
   for (const [a, v] of [["x", "vx"], ["z", "vz"], ["y", "vy"]] as const) {
     const was = o[a];
@@ -142,16 +163,17 @@ export function fly(m: FpsMap, o: Flight): number {
   return knock;
 }
 
-export type FpsActs = { nade: boolean; shot: boolean; dash: boolean; pad: boolean; jump: boolean };
+export type FpsActs = { nade: boolean; shot: boolean; dash: boolean; pad: boolean; jump: boolean; /** Portal atravessado, e quanto a visão girou. */ warp: { from: number; to: number; turn: number } | null };
 const cool = (v: number) => (v > DT * 1.001 ? v - DT : 0);
 export const ammoOf = (b: Pick<FpsBody, "ammo" | "lock">, w: number) => (b.lock ? (w === b.lock - 1 ? Infinity : 0) : WEAPONS[WEAPON_IDS[w]].ammo ? b.ammo[w] : Infinity);
 
 export function control(m: FpsMap, b: FpsBody, i: FpsInput): FpsActs {
-  const acts: FpsActs = { nade: false, shot: false, dash: false, pad: false, jump: false };
+  const acts: FpsActs = { nade: false, shot: false, dash: false, pad: false, jump: false, warp: null };
   if (!b.alive) return acts;
   for (const k of ["dashCd", "switchT", "cd", "warmT", "protT", "nadeCd"] as const) b[k] = cool(b[k]);
   b.yaw = i.yaw;
   b.pitch = i.pitch;
+  ride(m, b);
 
   let { mf, ms } = i;
   const len = Math.hypot(mf, ms);
@@ -178,6 +200,7 @@ export function control(m: FpsMap, b: FpsBody, i: FpsInput): FpsActs {
   if (i.jump && b.ground) { b.vy = FPS.jump; b.ground = false; acts.jump = true; }
   if (b.ground) for (const p of m.pads) if (Math.abs(b.y - (p.y ?? 0)) < 0.1 && Math.hypot(p.x - b.x, p.z - b.z) < 0.9) { b.vy = FPS.padSpeed; b.ground = false; acts.pad = true; }
 
+  const dx = b.vx, dz = b.vz;
   walk(m, b, b.vx * DT, b.vz * DT);
   if (b.dashT <= 0) b.vy -= FPS.gravity * DT;
   const was = b.ground, vy = b.vy, y = b.y;
@@ -188,6 +211,17 @@ export function control(m: FpsMap, b: FpsBody, i: FpsInput): FpsActs {
     const down = { x: b.x, y: b.y, z: b.z };
     if (slide(m, down, "y", -FPS.step)) { b.y = down.y; b.vy = 0; b.ground = true; }
     else b.y = y + vy * DT;
+  }
+
+  // Portal: sai do outro lado com a mesma velocidade, olhando para fora.
+  const gate = portalFor(m, b, dx, dz, 0.55, FPS.height);
+  if (gate >= 0) {
+    const to = m.links![gate], p = m.portals![gate], q = m.portals![to], t = through(p, q), { lat } = beside(p, b), n = Math.cos(q.yaw), k = Math.sin(q.yaw);
+    b.x = q.x + n * 0.6 + k * lat; b.y += q.y - p.y; b.z = q.z + k * 0.6 - n * lat;
+    [b.vx, b.vz] = t.dir(dx, dz);
+    [b.dashX, b.dashZ] = t.dir(b.dashX, b.dashZ);
+    b.yaw = Math.atan2(Math.sin(b.yaw + t.turn), Math.cos(b.yaw + t.turn));
+    acts.warp = { from: gate, to, turn: t.turn };
   }
 
   if (i.nade && b.nades > 0 && b.nadeCd <= 0) { b.nades--; b.nadeN++; b.nadeCd = NADE.wait; b.protT = 0; acts.nade = true; }
@@ -206,7 +240,7 @@ export function control(m: FpsMap, b: FpsBody, i: FpsInput): FpsActs {
   b.protT = 0;
   if (w.ammo && !b.lock) b.ammo[b.weapon]--;
   if (w.hot) b.warmT = w.hot;
-  if (w.lunge && b.dashT <= 0) { b.vx += c * w.lunge; b.vz += s * w.lunge; }
+  if (w.lunge && b.dashT <= 0) { b.vx += Math.cos(b.yaw) * w.lunge; b.vz += Math.sin(b.yaw) * w.lunge; }
   b.shotN++;
   acts.shot = true;
   return acts;
@@ -242,6 +276,24 @@ export function castWorld(m: FpsMap, r: Ray, max: number): number {
   for (const s of m.solids) d = Math.min(d, enter(r, s.x0, s.y0, s.z0, s.x1, s.y1, s.z1));
   return d;
 }
+/** Trechos de um tiro: até a parede ou, se antes houver um portal, até ele e depois a partir da saída. `off` é o que já andou. */
+export type Leg = { r: Ray; len: number; off: number };
+export function legsOf(m: FpsMap, r: Ray, max: number): Leg[] {
+  const len = castWorld(m, r, max);
+  if (!m.links) return [{ r, len, off: 0 }];
+  let hop = -1, at = len;
+  m.portals!.forEach((p, k) => {
+    const c = Math.cos(p.yaw), s = Math.sin(p.yaw), dn = r.dx * c + r.dz * s;
+    if (dn > -1e-6) return;
+    const t = -((r.x - p.x) * c + (r.z - p.z) * s) / dn, y = r.y + r.dy * t;
+    if (t <= 0 || t >= at || y < p.y || y > p.y + PORTAL.height || Math.abs((r.z + r.dz * t - p.z) * c - (r.x + r.dx * t - p.x) * s) > PORTAL.half) return;
+    hop = k; at = t;
+  });
+  if (hop < 0) return [{ r, len, off: 0 }];
+  const t = through(m.portals![hop], m.portals![m.links[hop]]), [dx, dz] = t.dir(r.dx, r.dz);
+  const next: Ray = { ...t.point({ x: r.x + r.dx * at, y: r.y + r.dy * at, z: r.z + r.dz * at }), dx, dy: r.dy, dz };
+  return [{ r, len: at, off: 0 }, { r: next, len: castWorld(m, next, max - at), off: at }];
+}
 export const castBody = (r: Ray, p: Pos) => enter(r, p.x - FPS.hitHalf, p.y, p.z - FPS.hitHalf, p.x + FPS.hitHalf, p.y + FPS.height + 0.05, p.z + FPS.hitHalf);
 export function sees(m: FpsMap, a: Pos, b: Pos): boolean {
   const y = a.y + FPS.eye, dx = b.x - a.x, dy = b.y + 1.2 - y, dz = b.z - a.z, d = Math.hypot(dx, dy, dz) || 1;
@@ -253,6 +305,8 @@ export function pastOf(p: FpsPlayer, view: number): Pos {
   for (let i = h.length - 1; i > 0; i--) {
     const a = h[i - 1], b = h[i];
     if (at >= b.k) return b;
+    // Atravessou um portal entre os dois.
+    if (Math.hypot(b.x - a.x, b.z - a.z) > 3 && at >= a.k) return a;
     if (at >= a.k) { const f = (at - a.k) / (b.k - a.k); return { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f, z: a.z + (b.z - a.z) * f }; }
   }
   return h[0] ?? p;
@@ -285,10 +339,15 @@ export function strike<T extends Pos>(m: FpsMap, o: Parameters<typeof raysOf>[0]
     }
     return sum;
   }
-  for (const r of raysOf(o)) {
-    let best = castWorld(m, r, w.range), who: T | null = null;
-    for (const f of foes) { const d = castBody(r, f); if (d < best) { best = d; who = f; } }
-    if (w.blast && best < w.range) {
+  for (const ray of raysOf(o)) {
+    const legs = legsOf(m, ray, w.range);
+    let { r, len: best, off } = legs[0], who: T | null = null;
+    for (const l of legs) {
+      ({ r, len: best, off } = l);
+      for (const f of foes) { const d = castBody(r, f); if (d < best) { best = d; who = f; } }
+      if (who) break;
+    }
+    if (w.blast && off + best < w.range) {
       // A explosão pega quem está perto e à vista do ponto de impacto.
       const back = Math.max(0, best - 0.15), p = { x: r.x + r.dx * back, y: r.y + r.dy * back, z: r.z + r.dz * back };
       for (const [f, d] of splash(m, p, w.blast, foes)) if (f !== who) sum.set(f, { d: d * power, head: false, x: f.x, y: f.y + 0.9, z: f.z });
@@ -298,7 +357,7 @@ export function strike<T extends Pos>(m: FpsMap, o: Parameters<typeof raysOf>[0]
     // A altura no centro do alvo decide se foi na cabeça.
     const mid = r.y + r.dy * Math.hypot(who.x - r.x, who.z - r.z) / Math.max(0.2, Math.hypot(r.dx, r.dz));
     const head = w.head > 1 && mid - who.y >= FPS.headFrom, hit = sum.get(who) ?? { d: 0, head: false, x, y, z };
-    hit.d += w.damage * (1 - (1 - w.falloff) * (best / w.range)) * (head ? w.head : 1) * power;
+    hit.d += w.damage * (1 - (1 - w.falloff) * ((off + best) / w.range)) * (head ? w.head : 1) * power;
     hit.head ||= head;
     sum.set(who, hit);
   }
@@ -342,7 +401,6 @@ function down(s: FpsState, t: FpsPlayer, by: FpsPlayer | null, w: number, head =
   const lock = s.guns ? lockOf(by.score) : 0;
   if (lock !== by.lock) { by.lock = lock; s.events.push({ k: "gun", id: by.id, w: lock - 1 }); }
 }
-/** Caiu do mapa: a eliminação é de quem acertou por último, se foi há pouco. */
 /** O próprio mapa derruba. Quem acertou a pessoa há pouco leva a eliminação. */
 function fall(s: FpsState, t: FpsPlayer, w = -2) {
   const last = t.hurtBy.at(-1), by = last && last.tick >= s.tick - FPS.assistWindow / DT ? s.players.find((p) => p.id === last.id) : undefined;
@@ -384,7 +442,9 @@ export const removePlayer = (s: FpsState, id: number) => { s.players = s.players
 
 function spawn(s: FpsState, p: FpsPlayer) {
   // Entre os três pontos mais longe dos outros, sorteia um.
-  const far = s.map.spawns.map((q) => ({
+  // Com o chão em chamas, só no alto.
+  const fire = fireAt(s.map, s.tick), safe = s.map.spawns.filter((q) => !fire || q[1] >= s.map.fires!.top);
+  const far = safe.map((q) => ({
     q, d: Math.min(60, ...s.players.filter((o) => o !== p && o.alive).map((o) => Math.hypot(o.x - q[0], (o.y - q[1]) * 2, o.z - q[2]))) + random(s),
   })).sort((a, b) => b.d - a.d);
   const [x, y, z] = far[Math.floor(random(s) * 3)].q;
@@ -427,6 +487,7 @@ function lift(m: FpsMap, p: FpsPlayer, b: Solid) {
 export function stepFps(s: FpsState, inputs: Map<number, FpsInput | FpsInput[]>) {
   if (s.over) return;
   s.tick++;
+  s.map = mapAt(s.map, s.tick);
   for (let i = 0; i < s.pickups.length; i++) s.pickups[i] = cool(s.pickups[i]);
   for (const b of stepPods(s, () => random(s))) for (const p of s.players) if (p.alive && touches(b, p)) lift(s.map, p, b);
   const fire = fireAt(s.map, s.tick);
@@ -435,13 +496,14 @@ export function stepFps(s: FpsState, inputs: Map<number, FpsInput | FpsInput[]>)
     for (const i of [inputs.get(p.id) ?? idleFps(p.yaw)].flat()) {
       const acts = control(s.map, p, i);
       if (acts.dash) s.events.push({ k: "dash", id: p.id, x: p.x, y: p.y, z: p.z });
+      if (acts.warp) s.events.push({ k: "warp", id: p.id, from: acts.warp.from, to: acts.warp.to, x: p.x, y: p.y, z: p.z });
       if (acts.pad) s.events.push({ k: "pad", id: p.id, x: p.x, y: p.y, z: p.z });
       if (acts.nade) { const o = { id: p.id, n: p.nadeN, ...launch(p) }; s.nades.push({ ...o, t: NADE.fuse }); s.events.push({ k: "nade", ...o }); }
       if (acts.shot) shoot(s, p, i.view);
     }
     if (s.map.abyss && p.y < s.map.abyss) { fall(s, p); continue; }
     p.calmT += DT;
-    if (fire?.hot && p.protT <= 0 && inFire(s.map, fire.zone, p)) {
+    if (fire && p.protT <= 0 && inFire(s.map, fire, p)) {
       p.calmT = 0;
       p.hp -= s.map.fires!.dps * DT;
       if (p.hp <= 0) { fall(s, p, -3); continue; }

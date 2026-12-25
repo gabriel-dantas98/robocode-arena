@@ -1,9 +1,11 @@
 /** Cenário em 3D do cluster: cada caixa da simulação vira um bloco com textura em metros. */
-import { AdditiveBlending, BackSide, BoxGeometry, BufferAttribute, CylinderGeometry, DoubleSide, Group, IcosahedronGeometry, NormalBlending, Mesh, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, RepeatWrapping, RingGeometry, SphereGeometry, InstancedMesh, Matrix4, Sprite, SpriteMaterial, type BufferGeometry, type Texture } from "three";
+import { Color, AdditiveBlending, BackSide, BoxGeometry, BufferAttribute, CylinderGeometry, DoubleSide, Group, IcosahedronGeometry, NormalBlending, Mesh, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, CircleGeometry, RepeatWrapping, RingGeometry, SphereGeometry, InstancedMesh, Matrix4, Sprite, SpriteMaterial, type BufferGeometry, type Texture } from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { WEAPONS, type FpsMap, type Solid } from "../../shared/fps/content";
+import { WEAPONS, type Fire, type FpsMap, type Solid } from "../../shared/fps/content";
 import { ENDING, nodeAt, PENDING, startPods, UP, VAGO } from "../../shared/fps/pods";
+import { rising, topOf } from "../../shared/fps/live";
 import { castWorld } from "../../shared/fps/sim";
+import { Portals } from "./portals";
 import { canvas, font, seeded } from "../render/world";
 import { FPS_THEMES } from "./themes";
 import { buildGun, type Gun } from "./models";
@@ -37,6 +39,7 @@ function corners(g: BufferGeometry, map: FpsMap): BufferGeometry {
   g.setAttribute("color", new BufferAttribute(color, 3));
   return g;
 }
+const LEVELS = ["#5fc552", "#f2cc0c", "#f2495c"].map((c) => new Color(c));
 const TILE: Record<Solid["mat"], number> = { wall: 4, deck: 2, step: 2, rack: 2, pod: 1.3, rail: 1, core: 3.5, roof: 4 };
 /** Até onde vão as nuvens, em metros. */
 const SKY = 90;
@@ -54,10 +57,14 @@ export class FpsWorld {
   /** O olho está aberto. */ open = false;
   /** Vento: põe cada nuvem no lugar dela neste instante. */
   private drift: ((time: number) => void) | null = null;
+  private movers: { mesh: Mesh<BufferGeometry, MeshStandardMaterial>; mark: Mesh | null }[] = [];
+  readonly portals: Portals | null = null;
   private blaze: ((time: number, dt: number) => void) | null = null;
-  /** Incidente em curso. */ fire: { zone: number; hot: boolean } | null = null;
+  /** Incidente em curso. */ fire: Fire | null = null;
   private live = "";
   private time = 0;
+  private tick = 0;
+  /** Para onde leva cada portal agora. */ links: number[] | undefined;
 
   constructor(readonly map: FpsMap) {
     const { hw, hd } = map, g = this.group;
@@ -137,6 +144,21 @@ export class FpsWorld {
       for (const p of this.pods) p.size = p.to;
     }
     if (map.fires) this.warRoom(map);
+    if (map.movers) {
+      // Cada peça tem a altura toda e desliza para dentro do chão.
+      const mats = new Map<Solid["mat"], MeshStandardMaterial>(), mark = new MeshBasicMaterial({ color: "#ffb000", transparent: true, opacity: 0.75 });
+      for (const v of map.movers) {
+        let m = mats.get(v.mat);
+        if (!m) { const t = theme.tex[v.mat](); t.wrapS = t.wrapT = RepeatWrapping; mats.set(v.mat, (m = new MeshStandardMaterial({ map: t, ...bright }))); }
+        const mesh = new Mesh(block(v, v.kind === "gate" ? 5 : TILE.step, false).translate(0, -v.y1, 0), v.kind === "bar" ? m.clone() : m);
+        mesh.castShadow = mesh.receiveShadow = true;
+        const line = v.kind === "gate" ? new Mesh(new BoxGeometry(v.x1 - v.x0, 0.04, v.z1 - v.z0).translate((v.x0 + v.x1) / 2, 0.03, (v.z0 + v.z1) / 2), mark) : null;
+        g.add(mesh); if (line) g.add(line);
+        this.movers.push({ mesh, mark: line });
+      }
+      this.setTick(0);
+    }
+    if (map.portals) { this.portals = new Portals(map); g.add(this.portals.group); }
     for (const p of map.pads) {
       const base = new Mesh(new CylinderGeometry(0.95, 1.05, 0.08, 14), new MeshStandardMaterial({ color: "#1c2740", roughness: 0.5, metalness: 0.5 }));
       base.position.set(p.x, (p.y ?? 0) + 0.04, p.z);
@@ -187,31 +209,30 @@ export class FpsWorld {
       g.add(r, mug, say);
     }
     // Labaredas: as do alto das paredes nunca apagam; as do chão aparecem no incidente.
-    const r = seeded(33), { zones, top } = map.fires!, cone = new CylinderGeometry(0, 0.5, 1, 5, 1).translate(0, 0.5, 0), spots: { x: number; y: number; z: number; zone: number; h: number; s: number }[] = [];
-    for (let x = -map.hw; x < map.hw; x += 1.7) for (const z of [-map.hd - 0.5, map.hd + 0.5]) spots.push({ x: x + r(), y: 7, z, zone: -1, h: 0.9 + r() * 1.5, s: r() * 9 });
-    for (let z = -map.hd; z < map.hd; z += 1.7) for (const x of [-map.hw - 0.5, map.hw + 0.5]) spots.push({ x, y: 7, z: z + r(), zone: -1, h: 0.9 + r() * 1.5, s: r() * 9 });
-    zones.forEach(({ at: [x0, z0, x1, z1] }, zone) => {
-      for (let x = x0 + 0.8; x < x1; x += 1.5) for (let z = z0 + 0.8; z < z1; z += 1.5) {
-        const px = x + (r() - 0.5) * 0.9, pz = z + (r() - 0.5) * 0.9;
-        if (!map.solids.some((s) => s.y0 < top && px > s.x0 - 0.3 && px < s.x1 + 0.3 && pz > s.z0 - 0.3 && pz < s.z1 + 0.3)) spots.push({ x: px, y: 0, z: pz, zone, h: 0.7 + r() * 0.7, s: r() * 9 });
-      }
-    });
+    const r = seeded(33), { top } = map.fires!, cone = new CylinderGeometry(0, 0.5, 1, 5, 1).translate(0, 0.5, 0), spots: { x: number; y: number; z: number; ground: boolean; h: number; s: number }[] = [];
+    for (let x = -map.hw; x < map.hw; x += 1.7) for (const z of [-map.hd - 0.5, map.hd + 0.5]) spots.push({ x: x + r(), y: 7, z, ground: false, h: 0.9 + r() * 1.5, s: r() * 9 });
+    for (let z = -map.hd; z < map.hd; z += 1.7) for (const x of [-map.hw - 0.5, map.hw + 0.5]) spots.push({ x, y: 7, z: z + r(), ground: false, h: 0.9 + r() * 1.5, s: r() * 9 });
+    const low = [...map.solids.filter((s) => s.y0 < top), ...map.movers!];
+    for (let x = -map.hw + 0.8; x < map.hw; x += 1.9) for (let z = -map.hd + 0.8; z < map.hd; z += 1.9) {
+      const px = x + (r() - 0.5) * 1.1, pz = z + (r() - 0.5) * 1.1;
+      if (!low.some((s) => px > s.x0 - 0.3 && px < s.x1 + 0.3 && pz > s.z0 - 0.3 && pz < s.z1 + 0.3)) spots.push({ x: px, y: 0, z: pz, ground: true, h: 0.7 + r() * 0.7, s: r() * 9 });
+    }
     const outer = new InstancedMesh(cone, new MeshBasicMaterial({ color: "#ff5a1a", transparent: true, opacity: 0.62, depthWrite: false }), spots.length), inner = new InstancedMesh(cone, light("#ffd257"), spots.length), m = new Matrix4();
     outer.frustumCulled = inner.frustumCulled = false;
-    const floors = zones.map(({ at: [x0, z0, x1, z1] }) => {
-      const p = new Mesh(new PlaneGeometry(x1 - x0, z1 - z0).rotateX(-Math.PI / 2).translate((x0 + x1) / 2, 0.03, (z0 + z1) / 2), new MeshBasicMaterial({ color: "#ff3b2e", transparent: true, opacity: 0, depthWrite: false }));
-      p.visible = false; g.add(p);
-      return p;
-    });
-    g.add(outer, inner);
-    let heat = 0, last = -1;
+    // A mancha de brasa que cresce, e o alvo que pisca enquanto o pager toca.
+    const ember = new Mesh(new CircleGeometry(1, 48).rotateX(-Math.PI / 2), new MeshBasicMaterial({ color: "#ff3b2e", transparent: true, opacity: 0, depthWrite: false }));
+    ember.position.y = 0.03;
+    g.add(outer, inner, ember);
+    let heat = 0, last: Fire | null = null;
     this.blaze = (time, dt) => {
       const f = this.fire;
-      if (f) last = f.zone;
+      if (f) last = f;
       heat += ((f?.hot ? 1 : 0) - heat) * (1 - Math.exp(-dt * 6));
-      floors.forEach((p, i) => { p.visible = i === last && (!!f || heat > 0.02); (p.material as MeshBasicMaterial).opacity = f && !f.hot ? 0.22 + 0.2 * Math.sin(time * 9) : heat * 0.62; });
+      ember.visible = !!last && (!!f || heat > 0.02);
+      if (last) { ember.position.x = last.x; ember.position.z = last.z; ember.scale.setScalar(f && !f.hot ? 5 : Math.max(0.1, last.r)); }
+      ember.material.opacity = f && !f.hot ? 0.35 + 0.3 * Math.sin(time * 9) : heat * 0.55;
       spots.forEach((s, i) => {
-        const on = s.zone < 0 ? 1 : s.zone === last ? heat : 0, h = on < 0.02 ? 0 : s.h * on * (0.75 + 0.35 * Math.sin(time * 7 + s.s) + 0.15 * Math.sin(time * 17 + s.s * 3));
+        const on = !s.ground ? 1 : last?.hot ? heat * Math.max(0, Math.min(1, (last.r - Math.hypot(s.x - last.x, s.z - last.z)) / 1.5)) : 0, h = on < 0.02 ? 0 : s.h * on * (0.75 + 0.35 * Math.sin(time * 7 + s.s) + 0.15 * Math.sin(time * 17 + s.s * 3));
         outer.setMatrixAt(i, m.makeScale(h * 0.62, h, h * 0.62).setPosition(s.x, s.y, s.z));
         inner.setMatrixAt(i, m.makeScale(h * 0.4, h * 0.62, h * 0.4).setPosition(s.x + 0.05, s.y, s.z + 0.05));
       });
@@ -247,6 +268,17 @@ export class FpsWorld {
     }
     this.group.add(new Mesh(mergeGeometries(rocks), new MeshStandardMaterial({ color: "#3f566c", roughness: 1, flatShading: true })));
   }
+  /** Põe cada peça móvel na altura deste tick, com fração. */
+  setTick(tick: number) {
+    this.tick = tick;
+    this.map.movers?.forEach((v, i) => {
+      const { mesh, mark } = this.movers[i], top = topOf(this.map, v, tick);
+      mesh.position.y = top; mesh.visible = top > 0.02;
+      // Verde, amarelo e vermelho, como os limites de um painel.
+      if (v.kind === "bar") { const k = (top - 0.5) / 1.8; mesh.material.color.copy(LEVELS[0]).lerp(LEVELS[1], Math.min(1, k * 2)); if (k > 0.5) mesh.material.color.lerp(LEVELS[2], k * 2 - 1); }
+      if (mark) mark.visible = rising(this.map, v, tick) && Math.sin(this.time * 10) > -0.4;
+    });
+  }
   /** Aplica o estado dos pods; devolve o que caiu e o que subiu. */
   setPods(d: string): { x: number; y: number; z: number; up: boolean }[] {
     if (d === this.live) return [];
@@ -263,6 +295,7 @@ export class FpsWorld {
     return out;
   }
   dispose() {
+    this.portals?.dispose();
     for (const p of this.guns) p.gun?.dispose();
     this.group.traverse((o) => {
       if (!(o instanceof Mesh) || o.userData.shared) return;
@@ -276,6 +309,7 @@ export class FpsWorld {
     this.time += dt;
     this.sky.position.set(eye.x, 0, eye.z);
     this.blaze?.(this.time, dt);
+    if (this.links) this.portals?.update(dt, this.time, this.tick, this.links);
     if (this.drift) { this.drift(this.time); this.sky.rotation.y = this.time * 0.004; }
     if (this.alert) this.alert.emissiveIntensity = 0.4 + 0.4 * Math.sin(this.time * 9);
     if (this.eye) this.eye.emissiveIntensity = this.open ? 1.6 + 0.6 * Math.sin(this.time * 10) : 0.25;

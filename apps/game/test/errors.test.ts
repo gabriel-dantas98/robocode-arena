@@ -14,4 +14,6 @@ test("cabeça é kernel panic; três quedas seguidas é loop", () => {
   expect(errorOf({ ...o, head: true })).toBe("Kernel panic");
   expect(errorOf({ ...o, head: true, falls: 3 })).toBe("CrashLoopBackOff");
   expect(COMMON).toContain(errorOf(o));
+  const ora = Array.from({ length: 200 }, (_, k) => errorOf({ ...o, x: k * 0.37, map: "oracle" })).filter((e) => e.startsWith("ORA-"));
+  expect(ora.length).toBeGreaterThan(60);
 });

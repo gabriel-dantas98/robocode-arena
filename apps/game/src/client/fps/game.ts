@@ -2,6 +2,7 @@
 import { DT, MODES, TICK_RATE } from "../../shared/content";
 import { FPS_PERKS, fireAt, inFire, LADDER, sightAt, WEAPON_IDS, WEAPONS, type FpsMapId } from "../../shared/fps/content";
 import { decodePlayer, FF, quantizeFps, type FpsSnap, type NetPlayer } from "../../shared/fps/protocol";
+import { mapAt, routeIn, ROUTES } from "../../shared/fps/live";
 import { ammoOf, fpsMaxHp, launch, sees, strike, type FpsEvent } from "../../shared/fps/sim";
 import type { PublicMember } from "../../shared/protocol";
 import type { Sound } from "../audio";
@@ -35,6 +36,7 @@ export class FpsGame {
   private fresh = false;
   /** O pager já tocou neste incidente. */ private paged = false;
   private burnT = 0;
+  private rerouting = false;
   private eye: "open" | "soon" | "shut" = "shut";
   /** Números dos tiros próprios já desenhados nesta partida. */
   private drawn = new Set<number>();
@@ -68,7 +70,7 @@ export class FpsGame {
     this.thrown.clear();
     this.want = this.acc = 0;
     this.eye = "shut";
-    this.paged = false; this.burnT = 0;
+    this.paged = this.rerouting = false; this.burnT = 0;
     this.alive = this.charging = false;
   }
   private pick(w: { slot?: number; by?: number }) {
@@ -105,7 +107,7 @@ export class FpsGame {
       else if (own.k === "shot") {
         // Depois de um engasgo, o tiro pode sair só na conta do servidor: aparece agora, em vez de sumir.
         if (!this.drawn.has(own.n)) { this.drawn.add(own.n); mark("fps:late"); this.event(own); }
-      } else if (own.k === "nade") { if (!this.thrown.has(own.n)) { this.thrown.add(own.n); this.event(own); } } else if (own.k !== "dash" && own.k !== "pad") this.event(own);
+      } else if (own.k === "nade") { if (!this.thrown.has(own.n)) { this.thrown.add(own.n); this.event(own); } } else if (own.k !== "dash" && own.k !== "pad" && own.k !== "warp") this.event(own);
     }
   }
   /** Um tick local: lê os controles, prevê e envia. */
@@ -119,6 +121,8 @@ export class FpsGame {
     const acts = this.predictor.push(i);
     this.o.net.inputFps(i);
     if (!acts) return;
+    if (acts.warp) { c.look.yaw += acts.warp.turn; this.event({ k: "warp", id: this.me, from: acts.warp.from, to: acts.warp.to, x: b.x, y: b.y, z: b.z }); }
+    const world = mapAt(this.view.map, this.predictor.tick);
     if (acts.shot) {
       this.trigger.fired();
       mark("fps:shot");
@@ -129,7 +133,7 @@ export class FpsGame {
       // Mesma conta e mesmo instante que o servidor vai conferir.
       const now = performance.now() / 1000, foes = (this.interp.sample(now)?.players ?? []).filter((t) => t.id !== this.me && t.flags & FF.alive);
       // Com atraso acima do que o servidor compensa, só vale a confirmação dele.
-      if (this.o.net.ping < 350) for (const [t, h] of strike(this.view.map, shot, b.level, foes)) {
+      if (this.o.net.ping < 350) for (const [t, h] of strike(world, shot, b.level, foes)) {
         // Protegido, ou já derrubado por dano que o servidor ainda vai confirmar.
         const row = this.snap?.T.find((r) => r[0] === t.id);
         if (t.flags & FF.prot || (row && decodePlayer(row).hp <= this.guesses.pending(t.id, now))) continue;
@@ -166,6 +170,7 @@ export class FpsGame {
     const p = b ? this.predictor.view(live ? this.acc / DT : 1, dt) : { x: 0, y: 6, z: 0 };
     const move = b?.alive ? Math.hypot(b.vx, b.vz) : 0;
     this.view.arm.setColor(this.people.get(this.me)?.color ?? "#ffffff");
+    this.view.setTick(Math.max(0, this.predictor.tick - 1 + (live ? this.acc / DT : 1)));
     this.view.players(this.seen, this.me, dt);
     this.view.eye(p, c.look, b, { zoom: this.zoom, dead: !b?.alive, move }, dt);
     this.view.update(dt, s.pickups, (x, z) => sound.tick(x, z));
@@ -173,12 +178,18 @@ export class FpsGame {
     const eye = live || snap.r > 0 ? sightAt(this.view.map, snap.k) : "shut";
     if (eye !== this.eye) {
       this.eye = eye;
-      if (eye === "soon") hud.announce("O oráculo vai abrir o olho", "", 1800);
-      if (eye === "open") { hud.announce("O oráculo vê todos", "lost", 1800); sound.alarm(); }
+      if (eye === "soon") hud.announce("Auditoria a caminho", "", 1800);
+      if (eye === "open") { hud.announce("Auditoria: todos à vista", "lost", 1800); sound.alarm(); }
+    }
+    if (this.view.map.portals && live) {
+      const soon = routeIn(snap.k) < ROUTES.warn;
+      if (soon && !this.rerouting) hud.announce("As rotas vão mudar", "", 1500);
+      if (!soon && this.rerouting) { hud.announce("Rotas atualizadas", "go", 1300); sound.swap(); }
+      this.rerouting = soon;
     }
     this.view.sight(eye === "open");
-    const fire = live || snap.r > 0 ? fireAt(this.view.map, snap.k) : null, burning = !!fire?.hot && !!b?.alive && b.protT <= 0 && inFire(this.view.map, fire.zone, b);
-    if (fire && !fire.hot && !this.paged) { hud.announce(`Pager: SEV1 em ${this.view.map.fires!.zones[fire.zone].name}`, "lost", 2200); sound.alarm(); }
+    const fire = live || snap.r > 0 ? fireAt(this.view.map, snap.k) : null, burning = !!fire?.hot && !!b?.alive && b.protT <= 0 && inFire(this.view.map, fire, b);
+    if (fire && !fire.hot && !this.paged) { hud.announce(`Pager: SEV1 em ${fire.name}`, "lost", 2200); sound.alarm(); }
     this.paged = !!fire;
     this.view.fire = fire;
     if (burning && !this.burnT) { hud.announce("Está tudo bem.", "", 1500); }
@@ -240,13 +251,14 @@ export class FpsGame {
       case "kill":
         s.boom(e.x, e.z);
         if (e.id !== me) v.wreck(e.x, e.y, e.z, color(e.id));
-        if (hud.kill(e, me, e.w === -3 ? "fire" : e.w === -2 ? "fall" : e.w < 0 ? "fork" : WEAPON_IDS[e.w])) s.levelUp();
+        if (hud.kill(e, me, e.w === -3 ? "fire" : e.w === -2 ? "fall" : e.w < 0 ? "fork" : WEAPON_IDS[e.w], this.view.map.id)) s.levelUp();
         if (e.by === me && e.id !== me) { s.frag(); this.hud.hit(e.head, true); }
         break;
       case "nade": s.toss(e.x, e.z); v.nade(e); break;
       case "boom": s.blast(e.x, e.z, true); v.boom(e); break;
       case "dash": s.dash(e.x, e.z); if (e.id !== me) v.puff(e.x, e.y, e.z, color(e.id)); break;
       case "pad": s.pad(e.x, e.z); v.puff(e.x, e.y, e.z, "#7dff8a", 2.2); break;
+      case "warp": s.warp(e.x, e.z); if (e.id !== me) v.puff(e.x, e.y, e.z, this.view.map.portals?.[e.to]?.color ?? "#ffffff", 1.4); break;
       case "pickup": {
         const o = this.view.map.pickups[e.i];
         s.pickup(o.x, o.z);

@@ -9,7 +9,7 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 
 export type Quality = "low" | "medium" | "high";
-export type View = { scene: Scene; camera: PerspectiveCamera };
+export type View = { scene: Scene; camera: PerspectiveCamera; /** O que precisa ser desenhado antes, como a vista de um portal. */ before?(gl: WebGLRenderer): void };
 
 export class Engine {
   readonly gl: WebGLRenderer;
@@ -46,9 +46,11 @@ export class Engine {
     this.composer?.setPixelRatio(ratio);
     this.composer?.setSize(innerWidth, innerHeight);
   }
-  render({ scene, camera }: View) {
+  render(view: View) {
+    const { scene, camera } = view;
     const aspect = innerWidth / innerHeight;
     if (Math.abs(camera.aspect - aspect) > 1e-4) { camera.aspect = aspect; camera.updateProjectionMatrix(); }
+    if (this.quality !== "low") view.before?.(this.gl);
     if (this.composer && this.pass) {
       this.pass.scene = scene;
       this.pass.camera = camera;

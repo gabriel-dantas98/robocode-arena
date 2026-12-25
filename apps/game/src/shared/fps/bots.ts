@@ -1,24 +1,29 @@
 /** Bots do modo em primeira pessoa: navegam pelos dois andares e devolvem a mesma entrada de uma pessoa. */
 import { angleDiff } from "../sim";
 import { DT, type BotLevel } from "../content";
-import { fireAt, FPS, FPS_BOTS, inFire, NADE, sightAt, WEAPON_IDS, WEAPONS, type FpsMap, type FpsPickup, type WeaponId } from "./content";
+import { mapAt, routeIn, topOf } from "./live";
+import { fireAt, FPS, FPS_BOTS, NADE, sightAt, WEAPON_IDS, WEAPONS, type FpsMap, type FpsPickup, type WeaponId } from "./content";
 import { ammoOf, fpsMaxHp, idleFps, sees, stuck, type FpsInput, type FpsPlayer, type FpsState } from "./sim";
 
 type Pt = { x: number; y: number; z: number };
 const dy = (a: Pt, b: Pt) => a.y - b.y;
+/** Ponto da grade; em uma barra móvel, a altura muda com o tempo. */
+type Node = Pt & { bar?: number; /** Portal: quem anda até aqui atravessa. */ gate?: number };
+type Step = { p: Node; jump: boolean };
 type Edge = { to: number; cost: number; jump: boolean };
 
-/** Pontos da grade dentro de cada área que pega fogo. */
-const burning = new WeakMap<FpsMap, Uint8Array[]>();
-function hotOf(m: FpsMap, zone: number) {
-  let all = burning.get(m);
-  if (!all) burning.set(m, (all = m.fires!.zones.map((_, i) => Uint8Array.from(navOf(m).nodes, (n) => +inFire(m, i, n)))));
-  return all[zone];
+/** Pontos da grade ao alcance do fogo. */
+const burning = new WeakMap<FpsMap, Uint8Array>();
+function hotOf(m: FpsMap) {
+  const base = m.base ?? m;
+  let u = burning.get(base);
+  if (!u) burning.set(base, (u = Uint8Array.from(navOf(m).nodes, (n) => +(n.y < m.fires!.top))));
+  return u;
 }
 
 /** Grade de 1 m com um ponto por piso em que se cabe em pé. */
 export class FpsNav {
-  readonly nodes: Pt[] = [];
+  readonly nodes: Node[] = [];
   readonly edges: Edge[][] = [];
   private cells = new Map<number, number[]>();
   constructor(readonly map: FpsMap) {
@@ -26,7 +31,7 @@ export class FpsNav {
     for (let z = -hd; z < hd; z++) for (let x = -hw; x < hw; x++) {
       const cx = x + 0.5, cz = z + 0.5, list: number[] = [];
       const tops = new Set([0, ...map.solids.filter((s) => cx > s.x0 && cx < s.x1 && cz > s.z0 && cz < s.z1).map((s) => s.y1)]);
-      for (const y of tops) if ((map.abyss ? y > map.abyss : y < 6) && !stuck(map, { x: cx, y, z: cz })) { list.push(this.nodes.length); this.nodes.push({ x: cx, y, z: cz }); }
+      for (const y of tops) if ((map.abyss ? y > map.abyss : y < 6) && !stuck(map, { x: cx, y, z: cz })) { list.push(this.nodes.length); const bar = map.movers?.findIndex((s) => s.kind === "bar" && s.y1 === y && cx > s.x0 && cx < s.x1 && cz > s.z0 && cz < s.z1) ?? -1; this.nodes.push({ x: cx, y, z: cz, ...(bar >= 0 && { bar }) }); }
       this.cells.set(this.key(x, z), list);
     }
     this.nodes.forEach((n, i) => {
@@ -60,12 +65,17 @@ export class FpsNav {
     }
     return best;
   }
+  private doorway: number[] | null = null;
+  /** Ponto da grade à frente de cada portal. */
+  private doors() { return (this.doorway ??= this.map.portals!.map((p) => this.near({ x: p.x + Math.cos(p.yaw) * 1.1, y: p.y, z: p.z + Math.sin(p.yaw) * 1.1 }))); }
   /** Caminho mais curto, sem o ponto de partida. */
-  path(from: Pt, to: Pt, shut?: Uint8Array): { p: Pt; jump: boolean }[] {
+  path(from: Pt, to: Pt, shut?: Uint8Array, links?: number[]): Step[] {
     const a = this.near(from), b = this.near(to);
     if (a < 0 || b < 0 || a === b) return [];
     const goal = this.nodes[b], g = new Float32Array(this.nodes.length).fill(Infinity), prev = new Int32Array(this.nodes.length).fill(-1), leap = new Uint8Array(this.nodes.length);
-    const h = (i: number) => Math.hypot(this.nodes[i].x - goal.x, this.nodes[i].z - goal.z);
+    // Portais: da porta de entrada à de saída, conforme a rota de agora. Com eles, a distância em linha reta não serve de estimativa.
+    const doors = links ? this.doors() : null, warp = new Map(doors?.map((d, k) => [d, doors[links![k]]])), by = new Map(doors?.map((d, k) => [d, k]));
+    const h = (i: number) => doors ? 0 : Math.hypot(this.nodes[i].x - goal.x, this.nodes[i].z - goal.z);
     const heap: [number, number][] = [[h(a), a]];
     g[a] = 0;
     while (heap.length) {
@@ -76,7 +86,8 @@ export class FpsNav {
         heap[k] = end;
       }
       if (i === b) break;
-      for (const e of this.edges[i]) {
+      const out = warp.has(i) ? [...this.edges[i], { to: warp.get(i)!, cost: 2, jump: false }] : this.edges[i];
+      for (const e of out) {
         if (shut?.[e.to]) continue;
         const c = g[i] + e.cost;
         if (c >= g[e.to]) continue;
@@ -88,19 +99,24 @@ export class FpsNav {
       }
     }
     if (prev[b] < 0) return [];
-    const out: { p: Pt; jump: boolean }[] = [];
-    for (let i = b; i !== a; i = prev[i]) out.push({ p: this.nodes[i], jump: !!leap[i] });
+    const out: Step[] = [];
+    for (let i = b; i !== a; i = prev[i]) {
+      out.push({ p: this.nodes[i], jump: !!leap[i] });
+      if (warp.get(prev[i]) === i && Math.hypot(this.nodes[i].x - this.nodes[prev[i]].x, this.nodes[i].z - this.nodes[prev[i]].z) > 3) { const k = by.get(prev[i])!, p = this.map.portals![k]; out.push({ p: { x: p.x, y: p.y, z: p.z, gate: k }, jump: false }); }
+    }
     return out.reverse();
   }
 }
 const navs = new Map<FpsMap, FpsNav>();
 /** Em um mapa vivo, a grade é a do mapa sem pods; `shutOf` diz o que está tapado agora. */
-export const navOf = (map: FpsMap) => { const m = map.base ?? map; let n = navs.get(m); if (!n) navs.set(m, (n = new FpsNav(m))); return n; };
+export const navOf = (map: FpsMap) => { const m = map.base ?? map; let n = navs.get(m); if (!n) navs.set(m, (n = new FpsNav(barred(m)))); return n; };
+/** Para a grade, as barras do gráfico ficam a 1 m; as partições não contam, porque `shutOf` as trata. */
+const barred = (m: FpsMap): FpsMap => { const bars = m.movers?.filter((v) => v.kind === "bar").map((v) => ({ ...v, y1: 1 })); return bars?.length ? { ...m, movers: bars, solids: [...m.solids, ...bars] } : m; };
 const shuts = new WeakMap<FpsMap, Uint8Array>();
 export function shutOf(m: FpsMap): Uint8Array | undefined {
   if (!m.base) return undefined;
   let u = shuts.get(m);
-  if (!u) { const pods = { ...m, solids: m.solids.slice(m.base.solids.length) }; shuts.set(m, (u = Uint8Array.from(navOf(m).nodes, (n) => +stuck(pods, n)))); }
+  if (!u) { const pods = { ...m, solids: m.moving ? m.moving.filter((v) => v.kind === "gate" && v.y1 > 0.4) : m.solids.slice(m.base.solids.length) }; shuts.set(m, (u = Uint8Array.from(navOf(m).nodes, (n) => +stuck(pods, n)))); }
   return u;
 }
 
@@ -132,7 +148,7 @@ export class FpsBot {
   private seenFor = 0;
   private lostFor = 9;
   private last: Pt | null = null;
-  private route: { p: Pt; jump: boolean }[] = [];
+  private route: Step[] = [];
   private planAt = 0;
   private goalAt = 0;
   private goal: Pt | FpsPickup | null = null;
@@ -180,10 +196,10 @@ export class FpsBot {
       }
     }
     const foe = s.players.find((t) => t.id === this.foe && t.alive);
-    // Incidente: quem está na área sai para o lugar seguro mais perto. O estagiário só acredita quando já está queimando.
+    // Incidente: quem está no chão sobe no que estiver mais perto. O estagiário só acredita quando já está queimando.
     const fire = fireAt(s.map, s.tick);
-    this.hot = fire && (fire.hot || this.level !== "intern") ? hotOf(s.map, fire.zone) : undefined;
-    const stay = !!fire && !!this.hot && inFire(s.map, fire.zone, me);
+    this.hot = fire && (fire.hot || this.level !== "intern") ? hotOf(s.map) : undefined;
+    const stay = !!this.hot && me.ground && me.y < s.map.fires!.top;
     if (stay && !this.fleeing) {
       const nodes = navOf(s.map).nodes;
       let best = -1, bestD = Infinity;
@@ -195,11 +211,13 @@ export class FpsBot {
 
     this.travel(s, me, !!foe);
     let dirX = 0, dirZ = 0;
-    const next = this.route[0];
+    // Saiu de um portal: o resto da rota vale a partir daqui.
+    if (Math.hypot(me.x - this.was.x, me.z - this.was.z) > 3) { const k = this.route.findIndex((r) => r.p.gate !== undefined); this.route = k >= 0 ? this.route.slice(k + 1) : []; this.planAt = this.route.length ? this.planAt : 0; this.was = { x: me.x, y: me.y, z: me.z }; }
+    const step = this.route[0], next = step && step.p.bar !== undefined ? { jump: true, p: { ...step.p, y: topOf(s.map.base!, s.map.base!.movers![step.p.bar], s.tick) } } : step;
     if (next) {
       const dx = next.p.x - me.x, dz = next.p.z - me.z, d = Math.hypot(dx, dz);
-      if (d < 0.45 && Math.abs(next.p.y - me.y) < 1) this.route.shift();
-      else { dirX = dx / (d || 1); dirZ = dz / (d || 1); i.jump = next.jump && next.p.y > me.y + 0.3; }
+      if (d < 0.45 && Math.abs(next.p.y - me.y) < 1 && next.p.gate === undefined) this.route.shift();
+      else { dirX = dx / (d || 1); dirZ = dz / (d || 1); i.jump = next.jump && next.p.y > me.y + (next.p.bar === undefined ? 0.3 : 0.5) && d < 1.6; }
     }
 
     const ahead = { x: dirX, z: dirZ };
@@ -265,6 +283,7 @@ export class FpsBot {
 
   private travel(s: FpsState, me: FpsPlayer, fighting: boolean) {
     const nav = navOf(s.map);
+    if (!this.goal && s.tick < this.planAt) return;
     if (!this.goal || s.tick > this.goalAt || Math.hypot(this.goal.x - me.x, this.goal.z - me.z) < 1) {
       this.goalAt = s.tick + 60 * 8;
       const open = s.map.pickups.filter((_, i) => s.pickups[i] <= 0), near = (l: typeof open) => l.sort((a, b) => Math.hypot(a.x - me.x, a.z - me.z) - Math.hypot(b.x - me.x, b.z - me.z))[0];
@@ -278,8 +297,9 @@ export class FpsBot {
       this.planAt = s.tick + 70 + Math.floor(this.rand() * 30);
       // Fora do fogo, não entra nele; dentro, o caminho até a saída passa por onde der.
       const hot = this.fleeing ? undefined : this.hot, blocked = shutOf(s.map);
-      this.route = nav.path(me, this.goal, hot ?? blocked);
-      if (!this.route.length) this.goal = null;
+      this.route = nav.path(me, this.goal, hot ?? blocked, s.map.portals && routeIn(s.tick) > 2 ? s.map.links : undefined);
+      // Sem caminho agora: tenta outro destino daqui a pouco.
+      if (!this.route.length) { this.goal = null; this.planAt = s.tick + 12; }
     }
   }
 }

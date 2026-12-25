@@ -234,16 +234,19 @@ export const FPS_THEMES: Record<FpsMapId, FpsTheme> = {
   oracle: {
     tex: {
       wall: tile(256, (g) => {
-        // Blocos de mármore desencontrados, com uma grega no alto.
-        panel(g, 256, "#a8937f", "#7a6656");
-        for (let y = 0; y < 4; y++) for (let x = -1; x < 2; x++) { g.fillStyle = ["#c3ae98", "#baa48e", "#cbb7a2"][(x + y * 2 + 3) % 3]; g.fillRect(x * 128 + (y % 2) * 64 + 2, y * 64 + 2, 124, 60); }
-        g.fillStyle = "#8f2a1c"; g.fillRect(0, 0, 256, 34);
-        g.strokeStyle = "#f0cf9a"; g.lineWidth = 5; for (let i = 0; i < 4; i++) { const x = i * 64; g.beginPath(); g.moveTo(x, 27); g.lineTo(x + 50, 27); g.lineTo(x + 50, 8); g.lineTo(x + 18, 8); g.lineTo(x + 18, 18); g.lineTo(x + 36, 18); g.stroke(); }
+        // Painéis claros de data center, com a faixa vermelha no alto.
+        panel(g, 256, "#c4b8a8", "#75695d"); g.fillStyle = "#d3c8b9"; g.fillRect(8, 48, 116, 200); g.fillStyle = "#cbbfaf"; g.fillRect(132, 48, 116, 200);
+        g.fillStyle = "#9b8e80"; for (let i = 0; i < 5; i++) { g.fillRect(28, 200 + i * 9, 76, 4); g.fillRect(152, 200 + i * 9, 76, 4); }
+        g.fillStyle = "#c74634"; g.fillRect(0, 0, 256, 36); g.fillStyle = "#7c2316"; g.fillRect(0, 36, 256, 6);
       }),
       deck: tile(256, (g) => { panel(g, 256, "#cdbba7", "#8c7866"); g.strokeStyle = "#b23a26"; g.lineWidth = 7; g.strokeRect(26, 26, 204, 204); g.fillStyle = "#b9a48e"; g.fillRect(70, 70, 116, 116); }),
       step: tile(256, (g) => { panel(g, 256, "#dccbb7", "#97836f"); g.fillStyle = "#e8573f"; for (let i = 0; i < 4; i++) g.fillRect(0, i * 64, 256, 9); }),
-      // Colunas caneladas.
-      rack: tile(256, (g) => { g.fillStyle = "#e4d5c2"; g.fillRect(0, 0, 256, 256); for (let i = 0; i < 12; i++) { g.fillStyle = "#b7a08a"; g.fillRect(i * 21.33, 0, 7, 256); } }),
+      // Armário Exadata: servidores empilhados e a faixa vermelha na lateral.
+      rack: tile(256, (g) => {
+        g.fillStyle = "#1f1b19"; g.fillRect(0, 0, 256, 256);
+        for (let i = 0; i < 8; i++) { g.fillStyle = i % 2 ? "#3d3733" : "#46403b"; g.fillRect(34, i * 32 + 3, 212, 26); g.fillStyle = "#24201e"; for (let k = 0; k < 9; k++) g.fillRect(84 + k * 14, i * 32 + 9, 8, 14); g.fillStyle = i % 3 ? "#7dff9a" : "#ffb000"; g.fillRect(44, i * 32 + 12, 8, 8); g.fillRect(58, i * 32 + 12, 8, 8); }
+        g.fillStyle = "#e0482f"; g.fillRect(0, 0, 24, 256);
+      }),
       pod: tile(256, (g) => {
         // Banco de dados: o cilindro de três discos.
         panel(g, 256, "#c74634", "#7c2316"); g.fillStyle = "#b23a29"; g.fillRect(14, 14, 228, 228);
@@ -257,7 +260,11 @@ export const FPS_THEMES: Record<FpsMapId, FpsTheme> = {
         g.fillStyle = "#e8412a"; g.beginPath(); g.arc(256, 256, 92, 0, 7); g.fill(); g.fillStyle = "#1c070a"; g.beginPath(); g.ellipse(256, 256, 24, 78, 0, 0, 7); g.fill();
         g.fillStyle = "#ffffff"; g.beginPath(); g.arc(292, 214, 16, 0, 7); g.fill();
       }),
-      roof: tile(64, (g) => panel(g, 64, "#a08b78", "#6d5a4b")),
+      // Partição: uma tabela do banco, com cabeçalho e linhas.
+      roof: tile(512, (g) => {
+        g.fillStyle = "#8e2c1d"; g.fillRect(0, 0, 512, 512); g.fillStyle = "#e0523c"; g.fillRect(0, 0, 512, 84); word(g, "PARTITION", 256, 44, 58, "#fff3ea");
+        for (let y = 0; y < 7; y++) for (let x = 0; x < 3; x++) { g.fillStyle = y % 2 ? "#b83e2c" : "#c94a37"; g.fillRect(x * 171 + 4, 90 + y * 60, 163, 54); g.fillStyle = "#f2b8a4"; g.fillRect(x * 171 + 22, 110 + y * 60, 60 + ((x * 37 + y * 53) % 66), 14); }
+      }),
     },
     floor(g, r) {
       g.fillStyle = "#4b4358"; g.fillRect(0, 0, 1024, 1024);
@@ -300,7 +307,8 @@ export const FPS_THEMES: Record<FpsMapId, FpsTheme> = {
       }),
       rail: tile(64, (g) => { panel(g, 64, "#4a5360", "#2b323b"); g.fillStyle = "#f2495c"; g.fillRect(0, 0, 64, 9); }),
       core: tile(512, (g) => { g.fillStyle = "#a9713f"; g.fillRect(0, 0, 512, 512); for (let i = 0; i < 6; i++) { g.fillStyle = i % 2 ? "#b67c47" : "#9c6637"; g.fillRect(0, i * 86, 512, 82); } }),
-      roof: tile(64, (g) => panel(g, 64, "#4a5360", "#2b323b")),
+      // Barra do gráfico: quase branca, porque a cor vem da altura.
+      roof: tile(256, (g) => { panel(g, 256, "#e9efe6", "#8d978a"); g.fillStyle = "#d2dacf"; for (let i = 0; i < 4; i++) g.fillRect(6, i * 64 + 34, 244, 24); g.fillStyle = "#ffffff"; for (let i = 0; i < 4; i++) g.fillRect(0, i * 64, 256, 7); }),
     },
     floor(g, r) {
       g.fillStyle = "#1c2128"; g.fillRect(0, 0, 1024, 1024);

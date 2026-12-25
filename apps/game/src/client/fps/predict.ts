@@ -1,5 +1,6 @@
 /** Predição do próprio jogador e interpolação dos outros no modo em primeira pessoa. */
 import { DT, TICK_RATE } from "../../shared/content";
+import { mapAt } from "../../shared/fps/live";
 import { CLUSTER, FPS, type FpsMap } from "../../shared/fps/content";
 import { decodeFpsBody, decodePlayer, FF, type FpsSnap, type NetPlayer } from "../../shared/fps/protocol";
 import { control, type FpsActs, type FpsBody, type FpsInput } from "../../shared/fps/sim";
@@ -11,6 +12,8 @@ export const FPS_DELAY = 0.067;
 export class FpsPredictor {
   map: FpsMap = CLUSTER;
   body: FpsBody | null = null;
+  /** Tick em que o servidor vai aplicar a última entrada: é nele que barras, partições e portais são conferidos. */
+  tick = 0;
   /** Tamanho da última correção, para diagnóstico e testes. */
   correction = 0;
   private off = { x: 0, y: 0, z: 0 };
@@ -21,16 +24,20 @@ export class FpsPredictor {
   push(i: FpsInput): FpsActs | null {
     const b = this.body;
     if (!b?.alive) return null;
-    const y = b.y;
+    const { x, y, z } = b;
     this.prev = { x: b.x, y: b.y, z: b.z };
     this.pending.push(i);
     if (this.pending.length > 180) this.pending.shift();
-    const acts = control(this.map, b, i);
+    const acts = control(mapAt(this.map, ++this.tick), b, i);
+    if (acts.warp) { this.prev = { x: b.x, y: b.y, z: b.z }; this.off = { x: 0, y: 0, z: 0 }; return acts; }
+    // Empurrado por uma partição que subiu: a câmera acompanha sem tranco.
+    if (Math.hypot(b.x - x, b.z - z) > 0.6) { this.off.x += x - b.x; this.off.z += z - b.z; this.prev.x = b.x; this.prev.z = b.z; }
     // Degraus: a câmera sobe aos poucos, sem trancos.
     if (b.ground && Math.abs(b.y - y) > 0.12 && Math.abs(b.y - y) <= FPS.step + 0.01) { this.off.y += y - b.y; this.prev.y = b.y; }
     return acts;
   }
   reconcile(s: FpsSnap) {
+    this.tick = s.k;
     if (!s.me) return this.reset();
     const next = decodeFpsBody(s.me), old = this.body;
     this.body = next;
@@ -41,7 +48,7 @@ export class FpsPredictor {
       return;
     }
     this.pending = this.pending.filter((i) => i.seq > s.a);
-    for (const i of this.pending) control(this.map, next, i);
+    for (const i of this.pending) control(mapAt(this.map, ++this.tick), next, i);
     const d = { x: old.x - next.x, y: old.y - next.y, z: old.z - next.z };
     this.correction = Math.hypot(d.x, d.y, d.z);
     if (this.correction > 4) { this.off = { x: 0, y: 0, z: 0 }; this.prev = { x: next.x, y: next.y, z: next.z }; return; }

@@ -1,12 +1,14 @@
 /** Cena em primeira pessoa: câmera, arma na mão, robôs, traçados e efeitos. */
 import { AdditiveBlending, BoxGeometry, Color, DirectionalLight, DynamicDrawUsage, Fog, Group, HemisphereLight, IcosahedronGeometry, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, PerspectiveCamera, Quaternion, Scene, TorusGeometry, Vector3, type BufferGeometry } from "three";
 import { DT } from "../../shared/content";
-import { CLUSTER, FPS, NADE, WEAPON_IDS, WEAPONS, type FpsMap, type FpsMapId, type WeaponId } from "../../shared/fps/content";
+import { type Fire, CLUSTER, FPS, NADE, WEAPON_IDS, WEAPONS, type FpsMap, type FpsMapId, type WeaponId } from "../../shared/fps/content";
 import { FPS_MAPS } from "../../shared/fps/maps";
 import { liveMap, startPods } from "../../shared/fps/pods";
 import { FF, type NetPlayer } from "../../shared/fps/protocol";
-import { castBody, castWorld, fly, raysOf, type Flight, type FpsBody, type FpsEvent } from "../../shared/fps/sim";
+import { mapAt } from "../../shared/fps/live";
+import { castBody, castWorld, fly, legsOf, raysOf, type Flight, type FpsBody, type FpsEvent } from "../../shared/fps/sim";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import type { WebGLRenderer } from "three";
 import type { Quality } from "../render/engine";
 import { Fx } from "../render/fx";
 import { buildArm, buildGun, buildRobot, SUPPORT, type Gun, type Robot } from "./models";
@@ -83,6 +85,20 @@ export class FpsView {
   private pods = "";
   /** O mapa como está agora, com os pods do momento. */
   get map() { return this.now; }
+  /** Mapa que se mexe: barras, partições e rotas deste tick. */
+  setTick(tick: number) {
+    this.now = mapAt(this.now, Math.round(tick));
+    this.world.links = this.now.links;
+    this.world.setTick(tick);
+  }
+  /** A vista através do portal, antes do quadro principal. */
+  before(gl: WebGLRenderer) {
+    if (!this.world.portals) return;
+    const hand = this.hand.visible;
+    this.hand.visible = false;
+    this.world.portals.render(gl, this.scene, this.camera, this.now);
+    this.hand.visible = hand;
+  }
   setPods(d: string) {
     if (d === this.pods) return [];
     this.pods = d;
@@ -91,7 +107,7 @@ export class FpsView {
   }
   setMap(id: FpsMapId) {
     this.pods = "";
-    this.now = liveMap(FPS_MAPS[id], startPods(FPS_MAPS[id]));
+    this.now = mapAt(liveMap(FPS_MAPS[id], startPods(FPS_MAPS[id])), 0);
     if (id === this.world.map.id) return;
     this.scene.remove(this.world.group);
     this.world.dispose();
@@ -153,7 +169,7 @@ export class FpsView {
     for (const [id, e] of this.robots) if (!seen.has(id)) { this.scene.remove(e.robot.root); e.robot.dispose(); this.robots.delete(id); }
   }
 
-  set fire(f: { zone: number; hot: boolean } | null) { this.world.fire = f; }
+  set fire(f: Fire | null) { this.world.fire = f; }
   /** O olho do mapa abriu ou fechou: silhuetas de todos, por cima das paredes. */
   sight(open: boolean) {
     this.world.open = open;
@@ -274,7 +290,8 @@ export class FpsView {
       if (g.t < 0.75 && g.t > 0 && Math.floor(g.t / 0.25) !== beep) tick(g.o.x, g.o.z);
       const last = g.root.position.clone();
       g.root.position.set(g.o.x, g.o.y, g.o.z);
-      if (last.distanceTo(g.root.position) > 0.06) this.trace(last, g.root.position, NADE.accent, 0.05, 0.22);
+      const gone = last.distanceTo(g.root.position);
+      if (gone > 0.06 && gone < 3) this.trace(last, g.root.position, NADE.accent, 0.05, 0.22);
       g.root.rotation.x += dt * Math.hypot(g.o.vx, g.o.vz); g.root.rotation.z += dt * 3;
       g.light.scale.setScalar(1 + 0.18 * Math.sin(g.t * (g.t < 0.6 ? 60 : 22)));
     }
@@ -297,23 +314,26 @@ export class FpsView {
       return null;
     }
     this.fx.flash(from.x, from.z, w.accent, (own ? 5 : 9) * w.kick * this.flashScale, 0.07, from.y);
-    for (const [n, r] of raysOf(e).entries()) {
-      const color = w.trails?.[n] ?? w.accent;
-      let dist = castWorld(this.map, r, w.range), flesh = false;
+    for (const [n, ray] of raysOf(e).entries()) for (const [hop, leg] of legsOf(this.map, ray, w.range).entries()) {
+      const color = w.trails?.[n] ?? w.accent, r = leg.r, reach = w.range - leg.off, start = hop ? { x: r.x, y: r.y, z: r.z } : from, enters = !hop && leg.len < reach - 0.01 && legsOf(this.map, ray, w.range).length > 1;
+      let dist = leg.len, flesh = false;
       for (const f of foes) if (f.id !== e.id && f.flags & FF.alive) { const k = castBody(r, f); if (k < dist) { dist = k; flesh = true; } }
       const x = r.x + r.dx * dist, y = r.y + r.dy * dist, z = r.z + r.dz * dist;
       const trail = TRAIL[id];
-      if (trail) this.trace(from, { x, y, z }, color, ...trail);
+      if (trail) this.trace(start, { x, y, z }, color, ...trail);
       else {
         // Chamas: labaredas que crescem com a distância.
-        this.trace(from, { x, y, z }, "#c23a08", 0.12, 0.1);
+        this.trace(start, { x, y, z }, "#c23a08", 0.12, 0.1);
         for (let k = 0; k < 5; k++) {
           const f = (k + Math.random()) / 5;
-          this.fx.burst({ x: from.x + (x - from.x) * f, y: from.y + (y - from.y) * f, z: from.z + (z - from.z) * f, n: 1, color: ["#fff0a8", "#ffb02e", "#ff5a1f"][Math.min(2, Math.floor(f * 2 + Math.random()))], glow: 1.8, dir: e.yaw, spread: 0.5, speed: 3.5, up: 1.4 + Math.sin(e.pitch) * 3, size: 0.12 + f * 0.34, life: 0.32, gravity: -5 });
+          this.fx.burst({ x: start.x + (x - start.x) * f, y: start.y + (y - start.y) * f, z: start.z + (z - start.z) * f, n: 1, color: ["#fff0a8", "#ffb02e", "#ff5a1f"][Math.min(2, Math.floor(f * 2 + Math.random()))], glow: 1.8, dir: Math.atan2(r.dz, r.dx), spread: 0.5, speed: 3.5, up: 1.4 + Math.sin(e.pitch) * 3, size: 0.12 + f * 0.34, life: 0.32, gravity: -5 });
         }
+        if (flesh) break;
         continue;
       }
-      if (w.blast && dist < w.range - 0.1) {
+      if (flesh && !w.blast) break;
+      if (enters && !flesh) continue;
+      if (w.blast && dist < reach - 0.1) {
         // O contêiner se abre no impacto.
         const at = { x: x - r.dx * 0.15, y: y - r.dy * 0.15, z: z - r.dz * 0.15 };
         this.fx.burst({ ...at, n: 22, color: w.accent, speed: 6, up: 4.5, size: 0.2, life: 0.7 });
@@ -321,9 +341,9 @@ export class FpsView {
         this.fx.ring(at.x, at.z, w.blast.radius, w.accent, 0.35, at.y);
         this.fx.flash(at.x, at.z, w.accent, 24 * this.flashScale, 0.2, at.y + 0.3);
         boom = at;
-        continue;
+        break;
       }
-      if (dist < w.range - 0.1 && !flesh) this.fx.burst({ x: x - r.dx * 0.06, y: y - r.dy * 0.06, z: z - r.dz * 0.06, n: id === "lambda" ? 12 : 3, color, glow: 1.8, speed: 2.6, up: 1.6, size: 0.07, life: 0.28 });
+      if (dist < reach - 0.1 && !flesh) this.fx.burst({ x: x - r.dx * 0.06, y: y - r.dy * 0.06, z: z - r.dz * 0.06, n: id === "lambda" ? 12 : 3, color, glow: 1.8, speed: 2.6, up: 1.6, size: 0.07, life: 0.28 });
     }
     return boom;
   }

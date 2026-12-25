@@ -1,8 +1,9 @@
 import { expect, test } from "bun:test";
-import { FpsBot, navOf } from "../src/shared/fps/bots";
+import { FpsBot, navOf, shutOf } from "../src/shared/fps/bots";
 import { CLUSTER, WEAPON_IDS, WEAPONS } from "../src/shared/fps/content";
 import { decodeFpsBody, decodeFpsInput, encodeFpsBody, encodeFpsInput, quantizeFps } from "../src/shared/fps/protocol";
 import { addPlayer, control, createFps, idleFps, pastOf, raysOf, stepFps, stuck, type FpsInput, type FpsPlayer } from "../src/shared/fps/sim";
+import { mapAt } from "../src/shared/fps/live";
 import { FPS_MAPS } from "../src/shared/fps/maps";
 import { parseClient } from "../src/shared/protocol";
 
@@ -12,8 +13,13 @@ for (const map of Object.values(FPS_MAPS)) {
 test(`${map.id}: nascer, power-ups e bases ficam livres e todos se alcançam`, () => {
   const nav = navOf(map);
   const points = [...map.spawns.map(([x, y, z]) => ({ x, y, z })), ...map.pickups, ...map.pads.map((p) => ({ x: p.x, y: p.y ?? 0, z: p.z }))];
-  for (const p of points) expect([p, stuck(map, p)]).toEqual([p, false]);
-  for (const a of points) for (const b of points) if (a !== b && nav.near(a) !== nav.near(b)) expect([a, b, nav.path(a, b).length > 0]).toEqual([a, b, true]);
+  // Nos mapas que se mexem, em cada fase.
+  for (const t of map.movers ? [1, 8, 36, 64, 92] : [1]) {
+    const now = mapAt(map, t * 60), shut = shutOf(now);
+    for (const p of points) expect([t, p, stuck(now, p)]).toEqual([t, p, false]);
+    // Ida e volta até o primeiro ponto basta: por ele, todos se alcançam.
+    for (const a of points) for (const b of map.movers ? [points[0]] : points) if (nav.near(a) !== nav.near(b)) expect([t, a, b, nav.path(a, b, shut).length > 0, nav.path(b, a, shut).length > 0]).toEqual([t, a, b, true, true]);
+  }
 });
 
 test(`${map.id}: andar sem parar nunca atravessa nem prende em parede`, () => {
@@ -22,9 +28,10 @@ test(`${map.id}: andar sem parar nunca atravessa nem prende em parede`, () => {
   for (let k = 0; k < 60 * 240; k++) {
     if (k % 40 === 0) yaw = Math.sin(k * 12.9) * 3.1;
     const x = p.x, z = p.z;
-    control(map, p, { ...idleFps(yaw), mf: 1, jump: k % 70 < 3, dash: k % 150 === 0 });
+    const now = mapAt(map, k);
+    control(now, p, { ...idleFps(yaw), mf: 1, jump: k % 70 < 3, dash: k % 150 === 0 });
     moved += Math.hypot(p.x - x, p.z - z);
-    if (stuck(map, p)) throw new Error(`preso em ${p.x} ${p.y} ${p.z} tick ${k}`);
+    if (stuck(now, p)) throw new Error(`preso em ${p.x} ${p.y} ${p.z} tick ${k}`);
     expect(p.y).toBeLessThan(map.abyss ? 13 : 9);
     // Sem chão, quem cai recomeça de um ponto de partida.
     if (map.abyss && p.y < map.abyss) { const [sx, sy, sz] = map.spawns[k % map.spawns.length]; Object.assign(p, { x: sx, y: sy, z: sz, vy: 0 }); }

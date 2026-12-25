@@ -52,6 +52,10 @@ export const NADE = {
 
 /** Caixa sólida, dos cantos mínimos aos máximos. */
 export type Solid = { x0: number; y0: number; z0: number; x1: number; y1: number; z1: number; mat: "wall" | "deck" | "step" | "rack" | "pod" | "rail" | "core" | "roof" };
+/** Peça móvel: barra de gráfico, que leva quem está em cima, ou partição, que empurra para o lado. `on` diz em que trocas ela está de pé. */
+export type Mover = Solid & { kind: "bar" | "gate"; i: number; on?: string };
+/** Porta de 2 m por 2,4 m, virada para `yaw`. */
+export type Portal = { x: number; y: number; z: number; yaw: number; name: string; color: string };
 export type Pad = { x: number; z: number; /** Altura do piso onde fica; sem ela, o chão. */ y?: number; /** Onde cai quem anda na direção sugerida; usado pelos bots. */ to: [number, number, number] };
 export type FpsPickup = { x: number; y: number; z: number; kind: WeaponId | "health" };
 export const FPS_MAP_IDS = ["cluster", "aws", "onprem", "azure", "oracle", "oncall"] as const;
@@ -59,8 +63,14 @@ export type FpsMapId = (typeof FPS_MAP_IDS)[number];
 export type FpsMap = { id: FpsMapId; name: string; text: string; hw: number; hd: number; solids: Solid[]; pads: Pad[]; pickups: FpsPickup[]; spawns: [number, number, number][]; labels: { text: string; x: number; y: number; z: number; turn: number }[];
   /** Não há chão: quem passa para baixo desta altura cai do mapa. */ abyss?: number;
   /** De tempos em tempos, todos ficam visíveis através das paredes. Em segundos. */ sight?: { every: number; warn: number; lasts: number };
-  /** Incidentes: de tempos em tempos, uma área pega fogo e fere quem está abaixo de `top`. Tempos em segundos. */
-  fires?: { every: number; warn: number; lasts: number; dps: number; top: number; zones: { name: string; at: [x0: number, z0: number, x1: number, z1: number] }[] };
+  /**
+   * Incidentes: o fogo começa em um dos pontos de `from`, se espalha pelo chão até tomar `reach` metros e apaga.
+   * Fere quem está abaixo de `top`. Tempos em segundos.
+   */
+  fires?: { every: number; warn: number; spread: number; full: number; reach: number; dps: number; top: number; from: { name: string; x: number; z: number }[] };
+  /** Peças que sobem e descem; `mapAt` diz a altura de cada uma. */ movers?: Mover[];
+  /** Portais: os quatro primeiros são das zonas; os outros, do balanceador. */ portals?: Portal[];
+  /** Só no retrato de um momento: as peças móveis de pé e para onde leva cada portal. */ moving?: Mover[]; links?: number[];
   /** Mapa vivo: onde um pod pode subir. Os `replicas` primeiros começam de pé. */ sites?: Solid[]; replicas?: number;
   /** Mapa sem os pods, quando este é o retrato de um momento. */ base?: FpsMap };
 
@@ -124,18 +134,16 @@ export function sightAt(m: FpsMap, tick: number): "open" | "soon" | "shut" {
   return t >= m.sight.every && at < m.sight.lasts ? "open" : m.sight.every - at <= m.sight.warn ? "soon" : "shut";
 }
 
-/** O incidente em curso neste tick: qual área, e se já pega fogo ou se ainda é só o aviso. */
-export function fireAt(m: FpsMap, tick: number): { zone: number; hot: boolean } | null {
+export type Fire = { name: string; x: number; z: number; /** Até onde já chegou, em metros. */ r: number; hot: boolean };
+/** O incidente em curso neste tick: onde começou e até onde já foi, ou só o aviso. */
+export function fireAt(m: FpsMap, tick: number): Fire | null {
   if (!m.fires) return null;
-  const { every, warn, lasts, zones } = m.fires, t = tick / 60, at = t % every, n = Math.floor(t / every);
+  const { every, warn, spread, full, reach, from } = m.fires, t = tick / 60, at = t % every, n = Math.floor(t / every);
   // Alterna os lados do mapa.
-  const zone = (k: number) => [0, 2, 1, 3][k % 4] % zones.length;
-  return n > 0 && at < lasts ? { zone: zone(n - 1), hot: true } : every - at <= warn ? { zone: zone(n), hot: false } : null;
+  const start = (k: number) => from[[0, 2, 1, 3][k % 4] % from.length];
+  return n > 0 && at < spread + full ? { ...start(n - 1), r: reach * Math.min(1, at / spread), hot: true } : every - at <= warn ? { ...start(n), r: 0, hot: false } : null;
 }
-export const inFire = (m: FpsMap, zone: number, p: { x: number; y: number; z: number }) => {
-  const f = m.fires!, [x0, z0, x1, z1] = f.zones[zone].at;
-  return p.y < f.top && p.x > x0 && p.x < x1 && p.z > z0 && p.z < z1;
-};
+export const inFire = (m: FpsMap, f: Fire, p: { x: number; y: number; z: number }) => f.hot && p.y < m.fires!.top && Math.hypot(p.x - f.x, p.z - f.z) < f.r;
 
 /** O que cada versão entrega. */
 export const FPS_PERKS = ["", "", "Mais 10 de vida e 5% de dano.", "Dash recarrega em 1,5 s.", "Começa cada vida com a escopeta."];
