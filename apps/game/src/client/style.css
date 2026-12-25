@@ -306,16 +306,14 @@ table { border-collapse: collapse; width: 100%; }
 .arms { position: absolute; left: 50%; bottom: 26px; transform: translateX(-50%); grid-auto-flow: column; display: grid; gap: 6px; }
 .slot.nade { margin-top: 5px; }
 .slot.nade.out { opacity: 0.45; }
-.belt { position: absolute; right: 28px; bottom: 26px; display: grid; gap: 3px; width: 184px; }
+.belt { position: absolute; right: 28px; bottom: 26px; display: grid; gap: 3px; width: 246px; }
 .slot { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; padding: 3px 12px; background: #0a101698; color: #cfdae3; border-right: 4px solid #ffffff30; font-size: 16px; font-weight: 600; line-height: 1.35; transition: transform .1s; }
 .slot kbd { font: 600 13px Oxanium, sans-serif; padding: 0 7px; background: #e9f1f6; color: #0b1218; border-radius: 3px; text-shadow: none; }
-.slot small { display: none; font-size: 12px; font-weight: 400; line-height: 1.2; color: #cfdae3; }
-.slot.on small { display: block; }
 .slot b { font-size: 18px; font-variant-numeric: tabular-nums; }
 .slot.on { transform: translateX(-10px); background: #0a1016ea; color: #fff; border-color: var(--c); }
 .slot.on b { color: var(--c); }
 .arms { min-width: 200px; }
-.ladder { position: absolute; left: 28px; bottom: 116px; display: grid; gap: 3px; width: 158px; }
+.ladder { position: absolute; left: 28px; bottom: 116px; display: grid; gap: 3px; width: 184px; }
 .rung { padding: 4px 10px 6px; background: #0a101680; border-left: 4px solid #ffffff30; color: #b9c7d2; font-size: 15px; font-weight: 600; line-height: 1.3; transition: transform .12s; }
 .rung.on { transform: translateX(8px); background: #0a1016ea; color: #fff; border-color: var(--c); }
 .rung.done { border-color: var(--c); }
@@ -332,4 +330,4 @@ table { border-collapse: collapse; width: 100%; }
 .burning { position: absolute; inset: 0; background: linear-gradient(#0000 45%, #ff5a1f8c 100%), radial-gradient(#0000 55%, #ff7a1f66 120%); }
 .dmg { position: absolute; left: 0; top: 0; font-size: 21px; font-weight: 800; will-change: transform; }
 .dmg.head { font-size: 27px; color: #ffd43b; }
-@media (max-width: 860px) { .belt { width: 148px; } .slot { padding-inline: 8px; font-size: 14px; } }
+@media (max-width: 860px) { .belt { width: 212px; } .slot { padding-inline: 8px; font-size: 14px; } }

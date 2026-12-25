@@ -82,10 +82,10 @@ test("Gun Game: começa com a primeira arma da sequência e não deixa trocar", 
   await page.keyboard.press("Enter");
   await page.getByRole("button", { name: /^Gun Game/ }).click();
   await expect(page.locator(".ladder")).toBeVisible({ timeout: 20_000 });
-  await expect(page.locator(".rung")).toHaveText(["Go Brrr", "unsafe { }", "Autoscaler", "docker push", "Alerta Firing", "Três Pilares", "Calibre .py", "Cold Start", "tf destroy"]);
+  await expect(page.locator(".rung")).toHaveText(["GoGun", "Rustgun", "K8sMiniGun", "Dockzooka", "PrometheusFireGun", "OTelescope", "Pystol", "LambdaSniper", "TerraformHammer"]);
   await page.keyboard.press("Digit3");
   await page.waitForTimeout(500);
-  await expect(page.locator(".rung.on")).toHaveText("Go Brrr");
+  await expect(page.locator(".rung.on")).toHaveText("GoGun");
   await expect(page.locator(".slot").first()).toBeHidden();
   expect(errors).toEqual([]);
 });

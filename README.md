@@ -53,27 +53,27 @@ Sem máquina própria, [publique na Cloudflare](docs/DEPLOY.md#cloudflare); cabe
 | Granada | G | RB |
 | Marreta | F | X |
 
-A granada é a **fork bomb**: quica, explode 1,5 s depois de lançada e pega quem estiver à vista em até 4,5 m, menos quem lançou. São 2 por vida e mais 1 a cada eliminação, até 3. Não existe no Gun Game. Os números ficam em `NADE`, em `src/shared/fps/content.ts`.
+A granada é a **ForkBomb**: quica, explode 1,5 s depois de lançada e pega quem estiver à vista em até 4,5 m, menos quem lançou. São 2 por vida e mais 1 a cada eliminação, até 3. Não existe no Gun Game. Os números ficam em `NADE`, em `src/shared/fps/content.ts`.
 
-Bases verdes lançam para o andar de cima. O botão direito aproxima a mira; na Cold Start, vira luneta. A versão do robô sobe com eliminações, como nos tanques. Sensibilidade e campo de visão ficam em Opções. O canto superior esquerdo mostra FPS e atraso da rede (ms), nos dois modos; dá para desligar em Opções.
+Bases verdes lançam para o andar de cima. O botão direito aproxima a mira; na LambdaSniper, vira luneta. A versão do robô sobe com eliminações, como nos tanques. Sensibilidade e campo de visão ficam em Opções. O canto superior esquerdo mostra FPS e atraso da rede (ms), nos dois modos; dá para desligar em Opções.
 
 Quem cai recebe um erro ligado à tecnologia que derrubou, como OOMKilled ou `panicked at unwrap()`. Cabeça é Kernel panic, e três quedas seguidas sem derrubar ninguém viram CrashLoopBackOff. Vale nos tanques também; a lista fica em `src/shared/errors.ts`.
 
 ### Armas
 
-| Arma | De onde vem | Estilo | Destaque |
-|---|---|---|---|
-| **Go Brrr** | Go | Metralhadora | Munição infinita; todos nascem com ela |
-| **unsafe { }** | Rust | Escopeta | Nove chumbos, para perto |
-| **Cold Start** | Lambda | Sniper | Carrega antes de atirar; o tiro seguinte sai mais rápido |
-| **docker push** | Docker | Lança-contêiner | Explode no impacto |
-| **Três Pilares** | OpenTelemetry | Rifle de sinais | Três tiros por disparo |
-| **Calibre .py** | Python | Revólver | Poucos tiros, cada um dói muito |
-| **Autoscaler** | Kubernetes | Minigun | Gira antes de atirar e deixa você mais lento |
-| **Alerta Firing** | Prometheus | Lança-chamas | Muito dano até uns 5 m, nada além de 11 m |
-| **tf destroy** | Terraform | Marreta | Sempre com você; o golpe avança e pega todos à frente |
+| Arma | Estilo | Destaque |
+|---|---|---|
+| GoGun | Metralhadora | Munição infinita; todos nascem com ela |
+| Rustgun | Escopeta | Nove chumbos, para perto |
+| LambdaSniper | Sniper | Carrega antes de atirar; o tiro seguinte sai mais rápido |
+| Dockzooka | Lança-contêiner | Explode no impacto |
+| OTelescope | Rifle de sinais | Três tiros por disparo |
+| Pystol | Revólver | Poucos tiros, cada um dói muito |
+| K8sMiniGun | Minigun | Gira antes de atirar e deixa você mais lento |
+| PrometheusFireGun | Lança-chamas | Muito dano até uns 5 m, nada além de 11 m |
+| TerraformHammer | Marreta | Sempre com você; o golpe avança e pega todos à frente |
 
-A Go Brrr e a tf destroy vêm com o robô; as outras ficam no mapa. Os números estão em `WEAPONS`, em `src/shared/fps/content.ts`.
+A GoGun e a TerraformHammer vêm com o robô; as outras ficam no mapa. Os números estão em `WEAPONS`, em `src/shared/fps/content.ts`.
 
 ### Mapas
 
@@ -102,7 +102,7 @@ O jogo rápido sorteia o mapa, e a sala deixa escolher. As plantas ficam em `src
 
 ### Gun Game
 
-Nos mesmos mapas, todos começam com a mesma arma e ganham a próxima a cada 2 eliminações: Go Brrr, unsafe { }, Autoscaler, docker push, Alerta Firing, Três Pilares, Calibre .py, Cold Start e, por fim, a marreta tf destroy. Vence quem completar as nove, com 18 eliminações. A munição não acaba e a versão do robô não dá vantagem. A ordem e a quantidade ficam em `LADDER` e `RUNG`, em `src/shared/fps/content.ts`; se mudar, ajuste a meta de `gungame` em `src/shared/content.ts`.
+Nos mesmos mapas, todos começam com a mesma arma e ganham a próxima a cada 2 eliminações: GoGun, Rustgun, K8sMiniGun, Dockzooka, PrometheusFireGun, OTelescope, Pystol, LambdaSniper e, por fim, a marreta TerraformHammer. Vence quem completar as nove, com 18 eliminações. A munição não acaba e a versão do robô não dá vantagem. A ordem e a quantidade ficam em `LADDER` e `RUNG`, em `src/shared/fps/content.ts`; se mudar, ajuste a meta de `gungame` em `src/shared/content.ts`.
 
 ## Tanques
 

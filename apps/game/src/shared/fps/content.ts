@@ -3,7 +3,7 @@ import type { BotLevel } from "../content";
 
 export type WeaponId = "go" | "rust" | "lambda" | "docker" | "otel" | "python" | "kubernetes" | "prometheus" | "terraform";
 export type Weapon = {
-  id: WeaponId; name: string; /** De onde vem a piada. */ tech: string; kind: string; accent: string;
+  id: WeaponId; name: string; kind: string; accent: string;
   damage: number; pellets: number; /** Abertura do tiro, em radianos. */ spread: number;
   range: number; /** Fração do dano que resta no alcance máximo. */ falloff: number;
   head: number; interval: number;
@@ -19,15 +19,15 @@ export type Weapon = {
 /** A ordem é a das teclas de 1 a 9. */
 export const WEAPON_IDS: WeaponId[] = ["go", "rust", "lambda", "docker", "otel", "python", "kubernetes", "prometheus", "terraform"];
 export const WEAPONS: Record<WeaponId, Weapon> = {
-  go: { id: "go", name: "Go Brrr", tech: "Go", kind: "Metralhadora", accent: "#5fd4ee", damage: 12, pellets: 1, spread: 0.016, range: 70, falloff: 0.6, head: 1.5, interval: 0.1, ammo: 0, cold: 0, warm: 0, kick: 0.35, zoom: 50 },
-  rust: { id: "rust", name: "unsafe { }", tech: "Rust", kind: "Escopeta", accent: "#e8713a", damage: 10, pellets: 9, spread: 0.075, range: 24, falloff: 0.15, head: 1.2, interval: 0.8, ammo: 10, cold: 0, warm: 0, kick: 1.4, zoom: 56 },
-  lambda: { id: "lambda", name: "Cold Start", tech: "Lambda", kind: "Sniper", accent: "#ff9d2e", damage: 75, pellets: 1, spread: 0, range: 120, falloff: 1, head: 2, interval: 0.7, ammo: 6, cold: 0.7, warm: 0.2, hot: 4, kick: 1.6, zoom: 22 },
-  docker: { id: "docker", name: "docker push", tech: "Docker", kind: "Lança-contêiner", accent: "#4ea1ff", damage: 80, pellets: 1, spread: 0, range: 60, falloff: 1, head: 1, interval: 0.95, ammo: 6, cold: 0, warm: 0, kick: 1.5, zoom: 54, blast: { radius: 3, damage: 60 } },
-  otel: { id: "otel", name: "Três Pilares", tech: "OpenTelemetry", kind: "Rifle de sinais", accent: "#f5a800", damage: 15, pellets: 3, spread: 0.011, range: 80, falloff: 0.75, head: 1.6, interval: 0.4, ammo: 18, cold: 0, warm: 0, kick: 0.8, zoom: 36, trails: ["#f5a800", "#7f9bff", "#ffffff"] },
-  python: { id: "python", name: "Calibre .py", tech: "Python", kind: "Revólver", accent: "#ffd43b", damage: 42, pellets: 1, spread: 0.003, range: 70, falloff: 0.65, head: 1.9, interval: 0.45, ammo: 12, cold: 0, warm: 0, kick: 1.25, zoom: 46 },
-  kubernetes: { id: "kubernetes", name: "Autoscaler", tech: "Kubernetes", kind: "Minigun", accent: "#6d9bff", damage: 9, pellets: 1, spread: 0.034, range: 60, falloff: 0.5, head: 1.25, interval: 0.05, ammo: 120, cold: 0.55, warm: 0, hot: 0.3, kick: 0.3, zoom: 58, slow: 0.6 },
-  prometheus: { id: "prometheus", name: "Alerta Firing", tech: "Prometheus", kind: "Lança-chamas", accent: "#ff6a2b", damage: 5, pellets: 3, spread: 0.1, range: 11, falloff: 0.4, head: 1, interval: 0.066, ammo: 90, cold: 0, warm: 0, kick: 0.16, zoom: 64 },
-  terraform: { id: "terraform", name: "tf destroy", tech: "Terraform", kind: "Marreta", accent: "#a67cf5", damage: 65, pellets: 1, spread: 0, range: 3, falloff: 1, head: 1, interval: 0.6, ammo: 0, cold: 0, warm: 0, kick: 1.5, zoom: 70, arc: 0.75, lunge: 15 },
+  go: { id: "go", name: "GoGun", kind: "Metralhadora", accent: "#5fd4ee", damage: 12, pellets: 1, spread: 0.016, range: 70, falloff: 0.6, head: 1.5, interval: 0.1, ammo: 0, cold: 0, warm: 0, kick: 0.35, zoom: 50 },
+  rust: { id: "rust", name: "Rustgun", kind: "Escopeta", accent: "#e8713a", damage: 10, pellets: 9, spread: 0.075, range: 24, falloff: 0.15, head: 1.2, interval: 0.8, ammo: 10, cold: 0, warm: 0, kick: 1.4, zoom: 56 },
+  lambda: { id: "lambda", name: "LambdaSniper", kind: "Sniper", accent: "#ff9d2e", damage: 75, pellets: 1, spread: 0, range: 120, falloff: 1, head: 2, interval: 0.7, ammo: 6, cold: 0.7, warm: 0.2, hot: 4, kick: 1.6, zoom: 22 },
+  docker: { id: "docker", name: "Dockzooka", kind: "Lança-contêiner", accent: "#4ea1ff", damage: 80, pellets: 1, spread: 0, range: 60, falloff: 1, head: 1, interval: 0.95, ammo: 6, cold: 0, warm: 0, kick: 1.5, zoom: 54, blast: { radius: 3, damage: 60 } },
+  otel: { id: "otel", name: "OTelescope", kind: "Rifle de sinais", accent: "#f5a800", damage: 15, pellets: 3, spread: 0.011, range: 80, falloff: 0.75, head: 1.6, interval: 0.4, ammo: 18, cold: 0, warm: 0, kick: 0.8, zoom: 36, trails: ["#f5a800", "#7f9bff", "#ffffff"] },
+  python: { id: "python", name: "Pystol", kind: "Revólver", accent: "#ffd43b", damage: 42, pellets: 1, spread: 0.003, range: 70, falloff: 0.65, head: 1.9, interval: 0.45, ammo: 12, cold: 0, warm: 0, kick: 1.25, zoom: 46 },
+  kubernetes: { id: "kubernetes", name: "K8sMiniGun", kind: "Minigun", accent: "#6d9bff", damage: 9, pellets: 1, spread: 0.034, range: 60, falloff: 0.5, head: 1.25, interval: 0.05, ammo: 120, cold: 0.55, warm: 0, hot: 0.3, kick: 0.3, zoom: 58, slow: 0.6 },
+  prometheus: { id: "prometheus", name: "PrometheusFireGun", kind: "Lança-chamas", accent: "#ff6a2b", damage: 5, pellets: 3, spread: 0.1, range: 11, falloff: 0.4, head: 1, interval: 0.066, ammo: 90, cold: 0, warm: 0, kick: 0.16, zoom: 64 },
+  terraform: { id: "terraform", name: "TerraformHammer", kind: "Marreta", accent: "#a67cf5", damage: 65, pellets: 1, spread: 0, range: 3, falloff: 1, head: 1, interval: 0.6, ammo: 0, cold: 0, warm: 0, kick: 1.5, zoom: 70, arc: 0.75, lunge: 15 },
 };
 /** Gun Game: a ordem das armas, da mais fácil à marreta, e quantas eliminações cada uma pede. */
 export const LADDER: WeaponId[] = ["go", "rust", "kubernetes", "docker", "prometheus", "otel", "python", "lambda", "terraform"], RUNG = 2;
