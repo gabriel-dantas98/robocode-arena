@@ -82,7 +82,7 @@ Go e Terraform vêm com o robô; as outras ficam no mapa. Os números estão em 
 | Cluster Kubernetes | Vivo: 20 pods mudam de lugar durante a partida, e um node pode ficar `NotReady` |
 | AWS us-east-1 | Aberto, com ilhas em três alturas e pontes estreitas; bom para tiro de longe |
 | On-premise | Fechado, com teto, corredores de racks e uma passarela; bom para briga de perto |
-| Azure | Ilhas no céu, ligadas por pontes e trampolins. Não há chão: caiu, está fora |
+| Azure | Ilhas no céu, ligadas por pontes e trampolins. Não há chão: a mureta segura quem anda, mas quem pula para fora está eliminado |
 | Oracle | Templo em labirinto. A cada 28 s o oráculo abre o olho por 4 s, e todos aparecem através das paredes |
 
 No cluster, a cada 8 s alguns pods caem e outros sobem em lugares vagos, sempre com 3 s de aviso: vermelho vai cair, amarelo vai subir. Quem estiver no lugar de um pod novo sobe com ele. De cinco em cinco trocas, um node sai do ar, perde todos os pods e volta duas trocas depois. As regras ficam em `src/shared/fps/pods.ts`.

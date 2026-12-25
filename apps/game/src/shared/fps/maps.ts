@@ -1,5 +1,5 @@
 /** Mapas do modo em primeira pessoa. Metade do cenário é escrita à mão; o giro de 180° faz a outra. */
-import { CLUSTER, both, solid, spin, spin3, type B, type FpsMap, type FpsMapId, type FpsPickup, type Pad } from "./content";
+import { CLUSTER, both, solid, spin, spin3, type B, type FpsMap, type FpsMapId, type FpsPickup, type Pad, type Solid } from "./content";
 
 const twin = (l: FpsPickup[]) => both<FpsPickup>(l, (p) => ({ ...p, x: -p.x, z: -p.z }));
 const spots = (l: [number, number, number][]) => both(l, spin3);
@@ -77,21 +77,48 @@ const azure: B[] = [
   ["deck", 12, 5.2, -20, 27, 6, -9], ["wall", 16, 6, -20, 23, 10, -19.6], ["rail", 17, 6, -9.3, 26, 7, -9], ["pod", 18, 6, -15, 20.5, 8.2, -12.5], ["pod", 14, 6, -13, 15.5, 7.2, -11], ["rack", 26, 6, -18, 27, 8.4, -13],
   // Ilha norte e as pontes dos dois lados.
   ["deck", -5, 3.2, -21, 5, 4, -15], ["pod", -1.2, 4, -17.4, 1.2, 5.2, -16.2],
-  ["deck", -14, 3.6, -19, -5, 4, -17], ["deck", 5, 3.6, -19, 8, 4, -17], ["step", 8, 3.6, -19, 9, 4.5, -17], ["step", 9, 3.6, -19, 10, 5, -17], ["step", 10, 3.6, -19, 12, 5.5, -17],
+  ["deck", -14, 3.6, -20, -5, 4, -16], ["deck", 5, 3.6, -20, 8, 4, -16], ["step", 8, 3.6, -20, 9, 4.5, -16], ["step", 9, 3.6, -20, 10, 5, -16], ["step", 10, 3.6, -20, 12, 5.5, -16],
   // Ponte da ilha noroeste ao centro.
-  ["deck", -14, 3.6, -11, -5, 4, -9], ["deck", -7, 3.6, -9, -5, 4, -6],
+  ["deck", -14, 3.6, -12, -4.5, 4, -8.5], ["deck", -8, 3.6, -8.5, -4.5, 4, -6],
   // Descida da ilha nordeste ao centro.
-  ["step", 12, 3.6, -9, 14.5, 5.5, -8], ["step", 12, 3.6, -8, 14.5, 5, -7], ["step", 12, 3.6, -7, 14.5, 4.5, -6], ["deck", 8, 3.6, -6, 14.5, 4, -4],
+  ["step", 12, 3.6, -9, 16, 5.5, -8], ["step", 12, 3.6, -8, 16, 5, -7], ["step", 12, 3.6, -7, 16, 4.5, -6], ["deck", 12, 3.6, -6, 16, 4, -3], ["deck", 8, 3.6, -7.5, 12, 4, -3],
   // Ponte oeste, que sobe até a ilha sudoeste, e a ilhota do atalho.
-  ["deck", -25, 3.6, -8, -22, 4, 6], ["step", -25, 3.6, 6, -22, 4.5, 7], ["step", -25, 3.6, 7, -22, 5, 8], ["step", -25, 3.6, 8, -22, 5.5, 9], ["deck", -22, 3.6, -2, -19.5, 4, 1],
+  ["deck", -26, 3.6, -8, -22, 4, 6], ["step", -26, 3.6, 6, -22, 4.5, 7], ["step", -26, 3.6, 7, -22, 5, 8], ["step", -26, 3.6, 8, -22, 5.5, 9], ["deck", -22, 3.6, -3, -19, 4, 2],
   ["deck", -17, 3.2, -2.5, -11.5, 4, 2.5], ["pod", -15.5, 4, 1, -13.5, 5.2, 2.5],
   // Centro, com a varanda onde se cai vindo da ilha norte.
-  ["deck", -4.5, 3.6, -9.5, -1.5, 4, -6], ["pod", -6.5, 4, -4, -4.5, 5.2, -2], ["rail", 1, 4, -6, 8, 5, -5.7],
+  ["deck", -4.5, 3.6, -10.5, 1, 4, -6], ["pod", -6.5, 4, -4, -4.5, 5.2, -2], ["rail", 1, 4, -6, 8, 5, -5.7],
   ["pod", 2, 4, -1, 4, 5.2, 1],
 ];
+const azureAll = [...both(azure.map(solid), spin), solid(["deck", -8, 3.2, -6, 8, 4, 6]), solid(["core", -2, 4, -1.5, 2, 6.4, 1.5])];
+/**
+ * Muretas de 60 cm onde o piso acaba no vazio: seguram quem anda, mas dá para pular por cima.
+ * As laterais do centro e as ilhotas dos atalhos ficam abertas: ali o risco é o preço do caminho curto.
+ */
+function curbs(all: Solid[]): Solid[] {
+  const out: Solid[] = [], T = 0.25, on = (x: number, z: number, lo: number, hi: number) => all.some((o) => x > o.x0 && x < o.x1 && z > o.z0 && z < o.z1 && o.y1 >= lo && o.y0 <= hi);
+  for (const s of all) {
+    if ((s.mat !== "deck" && s.mat !== "step") || (Math.abs(s.x0 + s.x1) > 27 && Math.abs(s.x0 + s.x1) < 29 && s.z0 === -2.5)) continue;
+    const y = s.y1;
+    for (const alongX of [true, false]) for (const side of [-1, 1]) {
+      if (!alongX && s.x0 === -8 && s.x1 === 8) continue;
+      const edge = alongX ? (side < 0 ? s.z0 : s.z1) : side < 0 ? s.x0 : s.x1, a = alongX ? s.x0 : s.z0 + T, b = alongX ? s.x1 : s.z1 - T;
+      const bare = (t: number) => { const at = (o: number, lo: number, hi: number) => (alongX ? on(t, edge + side * o, lo, hi) : on(edge + side * o, t, lo, hi)); return !at(0.3, y - 1.1, y + 0.4) && !at(-0.12, y + 0.2, y + 0.1); };
+      for (let t = a, from = NaN; ; t += T) {
+        const open = t < b - 0.01 && bare(t + T / 2);
+        if (open && Number.isNaN(from)) from = t;
+        if (!open && !Number.isNaN(from)) {
+          if (t - from >= 0.7) { const [n0, n1] = side < 0 ? [edge, edge + T] : [edge - T, edge]; out.push(solid(alongX ? ["rail", from, y, n0, t, y + 0.6, n1] : ["rail", n0, y, from, n1, y + 0.6, t])); }
+          from = NaN;
+        }
+        if (t >= b - 0.01) break;
+      }
+    }
+  }
+  return out;
+}
 export const AZURE: FpsMap = {
   id: "azure", name: "Azure", text: "Ilhas no céu, ligadas por pontes. Não há chão: quem cai da nuvem está fora.", hw: 30, hd: 23, abyss: 1.2,
-  solids: [...both(azure.map(solid), spin), solid(["deck", -8, 3.2, -6, 8, 4, 6]), solid(["core", -2, 4, -1.5, 2, 6.4, 1.5])],
+  solids: [...azureAll, ...curbs(azureAll)],
   pads: both<Pad>([{ x: -20.6, z: -0.5, y: 4, to: [-15.5, 4, -0.5] }, { x: -12.6, z: -1, y: 4, to: [-6.6, 4, -0.5] }, { x: -3, z: -15.8, y: 4, to: [-3, 4, -7.6] }], (p) => ({ ...p, x: -p.x, z: -p.z, to: spin3(p.to) })),
   pickups: [{ x: 0, y: 6.4, z: 0, kind: "lambda" }, ...twin([
     { x: -17, y: 4, z: -9.5, kind: "rust" }, { x: -26, y: 5.5, z: -18, kind: "docker" }, { x: 24.5, y: 6, z: -17.5, kind: "otel" }, { x: 0, y: 4, z: -19.8, kind: "python" },

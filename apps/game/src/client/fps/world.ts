@@ -1,5 +1,5 @@
 /** Cenário em 3D do cluster: cada caixa da simulação vira um bloco com textura em metros. */
-import { AdditiveBlending, BackSide, BoxGeometry, BufferAttribute, CylinderGeometry, DoubleSide, Group, IcosahedronGeometry, NormalBlending, Mesh, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, RepeatWrapping, RingGeometry, SphereGeometry, type BufferGeometry, type Texture } from "three";
+import { AdditiveBlending, BackSide, BoxGeometry, BufferAttribute, CylinderGeometry, DoubleSide, Group, IcosahedronGeometry, NormalBlending, Mesh, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, RepeatWrapping, RingGeometry, SphereGeometry, InstancedMesh, Matrix4, type BufferGeometry, type Texture } from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { WEAPONS, type FpsMap, type Solid } from "../../shared/fps/content";
 import { ENDING, nodeAt, PENDING, startPods, UP, VAGO } from "../../shared/fps/pods";
@@ -38,6 +38,8 @@ function corners(g: BufferGeometry, map: FpsMap): BufferGeometry {
   return g;
 }
 const TILE: Record<Solid["mat"], number> = { wall: 4, deck: 2, step: 2, rack: 2, pod: 1.3, rail: 1, core: 3.5, roof: 4 };
+/** Até onde vão as nuvens, em metros. */
+const SKY = 90;
 export class FpsWorld {
   readonly group = new Group();
   private guns: { root: Group; gun: Gun | null; ring: Mesh }[] = [];
@@ -50,6 +52,8 @@ export class FpsWorld {
   private signs: { node: number; ok: Mesh; bad: Mesh }[] = [];
   private eye: MeshStandardMaterial | null = null;
   /** O olho está aberto. */ open = false;
+  /** Vento: põe cada nuvem no lugar dela neste instante. */
+  private drift: ((time: number) => void) | null = null;
   private live = "";
   private time = 0;
 
@@ -157,22 +161,31 @@ export class FpsWorld {
   }
   /** Mapa sem chão: um mar de nuvens embaixo e a rocha que sustenta cada ilha. */
   private clouds(tex: Texture, map: FpsMap) {
-    const r = seeded(17), top = map.abyss! + 0.5, puffs: BufferGeometry[] = [], rocks: BufferGeometry[] = [];
+    const r = seeded(17), top = map.abyss! + 0.5, rocks: BufferGeometry[] = [];
     tex.repeat.set(9, 9);
     this.group.add(new Mesh(new PlaneGeometry(260, 260).rotateX(-Math.PI / 2).translate(0, top, 0), new MeshBasicMaterial({ map: tex })));
-    for (let i = 0; i < 170; i++) {
-      const a = r() * Math.PI * 2, far = 6 + Math.sqrt(r()) * 85, x = Math.cos(a) * far, z = Math.sin(a) * far, size = 1.2 + r() * 1.6 + Math.max(0, far - 42) * 0.09;
-      // Perto das ilhas, as nuvens ficam abaixo do piso.
-      const y = far < 44 ? Math.min(top - size * 0.35, 3 - size * 0.62) : top;
-      puffs.push(new IcosahedronGeometry(size, 1).scale(1.7, 0.62, 1.3).translate(x, y, z));
-    }
-    this.group.add(new Mesh(mergeGeometries(puffs), new MeshStandardMaterial({ color: "#ffffff", roughness: 1, flatShading: true, emissive: "#cfe8ff", emissiveIntensity: 0.55 })));
+    // Cada nuvem anda com o vento e volta pelo outro lado.
+    const mesh = new InstancedMesh(new IcosahedronGeometry(1, 1).scale(1.7, 0.62, 1.3), new MeshStandardMaterial({ color: "#d3e4f4", roughness: 1, flatShading: true, emissive: "#8fbce2", emissiveIntensity: 0.3 }), 320);
+    const all = Array.from({ length: mesh.count }, () => ({ x: (r() * 2 - 1) * SKY, z: (r() * 2 - 1) * SKY, size: 1.2 + r() * 1.6, v: 1.4 + r() * 1.8 })), m = new Matrix4();
+    mesh.frustumCulled = false;
+    this.group.add(mesh);
+    this.drift = (time) => {
+      tex.offset.set(-time * 0.012, time * 0.003);
+      all.forEach((c, i) => {
+        const x = ((((c.x + c.v * time + SKY) % (2 * SKY)) + 2 * SKY) % (2 * SKY)) - SKY, far = Math.hypot(x, c.z);
+        // Some e aparece longe, sem saltar; perto das ilhas, fica abaixo do piso.
+        const size = (c.size + Math.max(0, far - 42) * 0.07) * Math.max(0.01, Math.min(1, (SKY - Math.abs(x)) / 12)), near = Math.min(1, Math.max(0, (52 - far) / 10));
+        mesh.setMatrixAt(i, m.makeScale(size, size, size).setPosition(x, top + (Math.min(0, 3 - size * 0.62 - top) - 0.35 * size) * near, c.z));
+      });
+      mesh.instanceMatrix.needsUpdate = true;
+    };
+    this.drift(0);
     for (const s of map.solids) {
       const w = s.x1 - s.x0, d = s.z1 - s.z0;
-      if (s.mat !== "deck" || w * d < 25 || s.y0 >= 4 && s.y0 < 5) continue;
+      if (s.mat !== "deck" || w * d < 25 || s.y0 === 3.6 || (s.y0 >= 4 && s.y0 < 5)) continue;
       rocks.push(new CylinderGeometry(Math.SQRT1_2, 0.42, s.y0 - 0.5, 4, 1).rotateY(Math.PI / 4).scale(w * 0.97, 1, d * 0.97).translate((s.x0 + s.x1) / 2, (s.y0 + 0.5) / 2, (s.z0 + s.z1) / 2));
     }
-    this.group.add(new Mesh(mergeGeometries(rocks), new MeshStandardMaterial({ color: "#6f879c", roughness: 1, flatShading: true })));
+    this.group.add(new Mesh(mergeGeometries(rocks), new MeshStandardMaterial({ color: "#3f566c", roughness: 1, flatShading: true })));
   }
   /** Aplica o estado dos pods; devolve o que caiu e o que subiu. */
   setPods(d: string): { x: number; y: number; z: number; up: boolean }[] {
@@ -202,6 +215,7 @@ export class FpsWorld {
   update(dt: number, pickups: string, eye: { x: number; y: number; z: number }) {
     this.time += dt;
     this.sky.position.set(eye.x, 0, eye.z);
+    if (this.drift) { this.drift(this.time); this.sky.rotation.y = this.time * 0.004; }
     if (this.alert) this.alert.emissiveIntensity = 0.4 + 0.4 * Math.sin(this.time * 9);
     if (this.eye) this.eye.emissiveIntensity = this.open ? 1.6 + 0.6 * Math.sin(this.time * 10) : 0.25;
     this.holo.opacity = 0.34 + 0.12 * Math.sin(this.time * 6);

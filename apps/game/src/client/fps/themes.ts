@@ -198,11 +198,11 @@ export const FPS_THEMES: Record<FpsMapId, FpsTheme> = {
         g.fillStyle = "#8fd4ff"; for (let i = 0; i < 3; i++) { g.fillRect(28 + i * 76, 160, 34, 6); g.fillRect(28 + i * 76, 174, 46, 4); g.fillRect(28 + i * 76, 184, 40, 4); }
       }),
       deck: tile(256, (g) => {
-        panel(g, 256, "#8fa3b8", "#5f758c");
-        g.fillStyle = "#9db0c3"; g.fillRect(8, 8, 116, 116); g.fillRect(132, 132, 116, 116);
-        g.fillStyle = "#728aa2"; for (const [x, y] of [[16, 16], [232, 16], [16, 232], [232, 232]]) g.fillRect(x, y, 8, 8);
+        panel(g, 256, "#5c7187", "#384a5c");
+        g.fillStyle = "#667c93"; g.fillRect(8, 8, 116, 116); g.fillRect(132, 132, 116, 116);
+        g.fillStyle = "#46596d"; for (const [x, y] of [[16, 16], [232, 16], [16, 232], [232, 232]]) g.fillRect(x, y, 8, 8);
       }),
-      step: tile(256, (g) => { panel(g, 256, "#b9c7d4", "#7f93a7"); g.fillStyle = "#ffb900"; for (let i = 0; i < 4; i++) g.fillRect(0, i * 64, 256, 10); }),
+      step: tile(256, (g) => { panel(g, 256, "#7f94a9", "#50657a"); g.fillStyle = "#ffb900"; for (let i = 0; i < 4; i++) g.fillRect(0, i * 64, 256, 10); }),
       rack: rack(31, "#17324d", "#24507a"),
       pod: tile(256, (g) => {
         panel(g, 256, "#26323d", "#141c23");
@@ -220,13 +220,13 @@ export const FPS_THEMES: Record<FpsMapId, FpsTheme> = {
     },
     // O mar de nuvens, visto de cima.
     floor(g, r) {
-      g.fillStyle = "#8cc4f2"; g.fillRect(0, 0, 1024, 1024);
-      for (let i = 0; i < 90; i++) { const x = r() * 1024, y = r() * 1024, w = 50 + r() * 90; for (const dx of [-1024, 0, 1024]) for (const dz of [-1024, 0, 1024]) { g.fillStyle = i % 3 ? "rgba(214,236,255,.4)" : "rgba(92,164,226,.4)"; g.beginPath(); g.ellipse(x + dx, y + dz, w, w * 0.7, 0, 0, 7); g.fill(); } }
+      g.fillStyle = "#3f86c6"; g.fillRect(0, 0, 1024, 1024);
+      for (let i = 0; i < 90; i++) { const x = r() * 1024, y = r() * 1024, w = 50 + r() * 90; for (const dx of [-1024, 0, 1024]) for (const dz of [-1024, 0, 1024]) { g.fillStyle = i % 3 ? "rgba(150,196,234,.32)" : "rgba(38,104,166,.35)"; g.beginPath(); g.ellipse(x + dx, y + dz, w, w * 0.7, 0, 0, 7); g.fill(); } }
     },
-    sky: ["#0a62c9", "#4fb0f5", "#e9f6ff", "#b9dcf8"],
-    far(g, r) { for (let i = 0; i < 26; i++) { const x = r() * 1024, y = 205 + r() * 50, w = 30 + r() * 60; for (const dx of [-1024, 0, 1024]) { g.fillStyle = "rgba(255,255,255,.5)"; g.beginPath(); g.ellipse(x + dx, y, w, w * 0.2, 0, 0, 7); g.fill(); } } },
-    trim: "#ffb900", label: "#ffffff", ground: "#8cc4f2",
-    fog: ["#cfe7fb", 50, 150], hemi: ["#f2f9ff", "#a9c4dd", 2.1], sun: ["#fff3da", 2.9, 20, 34, 14],
+    sky: ["#0b4fa8", "#3f97e0", "#8cc6ef", "#5a9fd6"],
+    far(g, r) { for (let i = 0; i < 26; i++) { const x = r() * 1024, y = 205 + r() * 50, w = 30 + r() * 60; for (const dx of [-1024, 0, 1024]) { g.fillStyle = "rgba(255,255,255,.2)"; g.beginPath(); g.ellipse(x + dx, y, w, w * 0.2, 0, 0, 7); g.fill(); } } },
+    trim: "#ffb900", label: "#ffffff", ground: "#3f86c6",
+    fog: ["#8cc6ef", 60, 170], hemi: ["#e6f2ff", "#7d9ab6", 1.9], sun: ["#fff0d2", 2.5, 20, 34, 14],
   },
   // Noite clara de lua, mármore quente e brasa.
   oracle: {
