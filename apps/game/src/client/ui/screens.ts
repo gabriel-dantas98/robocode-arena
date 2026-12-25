@@ -21,7 +21,7 @@ const field = (label: string, control: Node, hint?: string) => el("div", { cls: 
 
 const logo = () => el("h1", { cls: "logo" }, el("span", {}, "Infra"), el("b", {}, "Arena"));
 
-export const title = (go: Fn) => el("section", { cls: "screen title", onclick: go }, logo(), el("p", { cls: "press" }, "Pressione qualquer tecla"));
+export const title = (go: Fn, touch: boolean) => el("section", { cls: "screen title", onclick: go }, logo(), el("p", { cls: "press" }, touch ? "Toque para jogar" : "Pressione qualquer tecla"));
 
 export type Mode = "robots" | "guns" | "tanks";
 export function menu(a: { quick: Fn; fps: Fn; guns: Fn; create: Fn; join: Fn; train: Fn; garage: Fn; options: Fn; look: (m: Mode) => void }, me: Profile) {
@@ -85,7 +85,7 @@ export function join(o: { go: (code: string) => void; back: Fn }) {
       el("div", { cls: "row" }, el("button", { type: "submit", cls: "btn main" }, "Entrar"), back(o.back))));
 }
 
-export function train(level: BotLevel, mode: ModeId, o: { mode: (m: ModeId) => void; set: (l: BotLevel) => void; go: Fn; back: Fn }) {
+export function train(level: BotLevel, mode: ModeId, touch: boolean, o: { mode: (m: ModeId) => void; set: (l: BotLevel) => void; go: Fn; back: Fn }) {
   const fps = isFps(mode), guns = mode === "gungame", text = fps ? {
     intern: "Demoram a reagir e erram bastante. Bom para aprender o mapa.",
     mid: "Buscam armas, gingam e atiram em rajadas.",
@@ -98,10 +98,16 @@ export function train(level: BotLevel, mode: ModeId, o: { mode: (m: ModeId) => v
   return el("section", { cls: "screen side" }, el("h2", {}, "Treino"),
     field("Modo", choice("Modo", mode, [{ v: "ffa" as ModeId, label: "Tanques" }, { v: "fps" as ModeId, label: "FPS" }, { v: "gungame" as ModeId, label: "Gun Game" }], o.mode)),
     field("Nível dos bots", choice("Nível", level, (Object.keys(BOT_LEVELS) as BotLevel[]).map((v) => ({ v, label: BOT_LEVELS[v].name })), o.set), text),
-    controlsHelp(fps, guns),
-    el("ul", { cls: "tips" }, (guns ? [`São ${LADDER.length} armas, com ${RUNG} eliminações em cada. A última é a marreta, TerraformHammer.`, "A munição não acaba.", "O tiro da Dockzooka explode: atire no chão, perto do alvo.", "Todos recebem um aviso quando alguém chega à última arma."] : fps ? ["Há sete armas para achar no mapa. A LambdaSniper está no topo, no centro.", "A TerraformHammer está sempre com você: aperte F.", "A LambdaSniper carrega antes de atirar. Depois do primeiro tiro, fica quente e sai mais rápido.", "A ForkBomb quica e explode em 1,5 s: jogue atrás da cobertura. Cada eliminação dá mais uma.", "As bases verdes lançam você para o andar de cima.", "Tiro na cabeça dói mais."] : ["Causar dano carrega o Super.", "Eliminações evoluem seu tanque até a v4 LTS.", "Nuvens escondem você, até atirar ou alguém chegar perto.", "Fique 4 s fora de combate para recuperar vida."]).map((t) => el("li", {}, t))),
+    touch ? touchHelp(fps, guns) : controlsHelp(fps, guns),
+    el("ul", { cls: "tips" }, (guns ? [`São ${LADDER.length} armas, com ${RUNG} eliminações em cada. A última é a marreta, TerraformHammer.`, "A munição não acaba.", "O tiro da Dockzooka explode: atire no chão, perto do alvo.", "Todos recebem um aviso quando alguém chega à última arma."] : fps ? ["Há sete armas para achar no mapa. A LambdaSniper está no topo, no centro.", touch ? "A TerraformHammer está sempre com você: troque de arma até chegar nela." : "A TerraformHammer está sempre com você: aperte F.", "A LambdaSniper carrega antes de atirar. Depois do primeiro tiro, fica quente e sai mais rápido.", "A ForkBomb quica e explode em 1,5 s: jogue atrás da cobertura. Cada eliminação dá mais uma.", "As bases verdes lançam você para o andar de cima.", "Tiro na cabeça dói mais."] : ["Causar dano carrega o Super.", "Eliminações evoluem seu tanque até a v4 LTS.", "Nuvens escondem você, até atirar ou alguém chegar perto.", "Fique 4 s fora de combate para recuperar vida."]).map((t) => el("li", {}, t))),
     el("div", { cls: "row" }, btn("Começar", o.go, { cls: "btn main", autofocus: true }), back(o.back)));
 }
+const touchHelp = (fps: boolean, guns: boolean) => {
+  const r = (a: string, k: string) => el("tr", {}, el("th", { scope: "row" }, a), el("td", {}, k));
+  return el("table", { cls: "keys" }, el("tbody", {}, r("Mover", "Arraste à esquerda"), r("Mirar", "Arraste à direita"),
+    fps ? r("Atirar", "Sozinho com a mira em alguém, ou pelo botão") : r("Atirar", "Segure o arraste, ou toque para acertar o mais próximo"),
+    fps && !guns && r("Trocar arma", "Toque no nome da arma"), r("Placar", "Toque nos pontos")));
+};
 const controlsHelp = (fps: boolean, guns = false) => {
   const r = (a: string, k: string, p: string) => el("tr", {}, el("th", { scope: "row" }, a), el("td", {}, k), el("td", {}, p));
   return el("table", { cls: "keys" }, el("thead", {}, el("tr", {}, el("td"), el("th", { scope: "col" }, "Teclado e mouse"), el("th", { scope: "col" }, "Controle"))),
@@ -111,7 +117,7 @@ const controlsHelp = (fps: boolean, guns = false) => {
       r("Dash", "Espaço", "A"), r("Super", "Botão direito ou E", "LB"), r("Placar", "Tab", "Select")));
 };
 
-export function options(v: Options, o: { set: (p: Partial<Options>) => void; back: Fn; fullscreen: Fn }) {
+export function options(v: Options, o: { set: (p: Partial<Options>) => void; back: Fn; fullscreen: Fn | null; touch: boolean }) {
   const slider = (label: string, key: "master" | "music" | "sfx") => {
     const out = el("output", {}, `${v[key]}%`);
     return field(label, el("div", { cls: "slider" }, el("input", {
@@ -126,14 +132,15 @@ export function options(v: Options, o: { set: (p: Partial<Options>) => void; bac
       oninput: (e: Event) => { const n = +(e.target as HTMLInputElement).value; out.textContent = `${n}${unit}`; o.set({ [key]: n }); },
     }), out));
   };
-  const flag = (label: string, key: "shake" | "calm" | "stats", hint?: string) =>
+  const flag = (label: string, key: "shake" | "calm" | "stats" | "auto", hint?: string) =>
     field(label, choice(label, v[key] ? 1 : 0, [{ v: 0, label: "Não" }, { v: 1, label: "Sim" }], (n) => o.set({ [key]: !!n })), hint);
   return el("section", { cls: "screen side" }, el("h2", {}, "Opções"),
     field("Qualidade", choice("Qualidade", v.quality, [{ v: "low", label: "Baixa" }, { v: "medium", label: "Média" }, { v: "high", label: "Alta" }], (quality) => o.set({ quality }))),
     slider("Volume geral", "master"), slider("Música", "music"), slider("Efeitos", "sfx"),
     range("FPS: sensibilidade da mira", "sens", 1, 100, ""), range("FPS: campo de visão", "fov", 80, 120, "°"),
+    o.touch && flag("FPS: tiro automático", "auto", "Atira quando a mira passa sobre alguém."),
     flag("Tremor de câmera", "shake"), flag("Reduzir clarões", "calm"), flag("Mostrar FPS e atraso da rede (ms)", "stats"),
-    el("div", { cls: "row" }, btn("Tela cheia", o.fullscreen), back(o.back)));
+    el("div", { cls: "row" }, o.fullscreen && btn("Tela cheia", o.fullscreen), back(o.back)));
 }
 
 export type RoomActions = {

@@ -38,7 +38,9 @@ export class Nav {
 
   focusFirst() {
     const l = this.list();
-    (l.find((e) => e.hasAttribute("autofocus")) ?? l[0])?.focus({ preventScroll: true });
+    const e = l.find((e) => e.hasAttribute("autofocus")) ?? l[0];
+    // No toque, focar um campo de texto abriria o teclado por cima da tela.
+    if (!(e instanceof HTMLInputElement && document.body.dataset.device === "touch")) e?.focus({ preventScroll: true });
   }
   move(dir: string) {
     const cur = document.activeElement as HTMLElement | null;

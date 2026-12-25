@@ -10,6 +10,7 @@ import type { Controls } from "../input";
 import type { Net } from "../net";
 import type { Options } from "../store";
 import type { Hud } from "../ui/hud";
+import { assist } from "./assist";
 import { FpsHud, type Tag } from "./hud";
 import { FpsInterp, FpsPredictor, Guesses, Trigger } from "./predict";
 import { FpsView } from "./view";
@@ -157,6 +158,7 @@ export class FpsGame {
     this.view.fov = (2 * Math.atan(Math.tan((this.opt.fov * Math.PI) / 360) / Math.max(1.2, innerWidth / innerHeight)) * 180) / Math.PI;
     const slow = this.view.camera.fov / this.view.fov;
     c.sens = 0.00055 * 1.024 ** this.opt.sens * slow;
+    this.aid(dt, live);
     c.steer(dt, 1.024 ** (this.opt.sens - 40) * slow);
     if (live) { this.acc = Math.min(this.acc + dt, 0.1); while (this.acc >= DT) { this.acc -= DT; this.tick(); } } else this.acc = 0;
 
@@ -207,6 +209,21 @@ export class FpsGame {
     const project = (x: number, y: number, z: number) => this.view.screen(x, y, z);
     this.hud.update({ kills: raw ? this.o.hud.scoreOf(this.me) : 0, body: b, hp, zoom: this.zoom, free: live && c.active && c.free, tags: b?.alive ? this.tags(p) : [], project, dt });
   }
+  /** Ajuda do toque: desacelera e puxa a mira perto de alguém e, se a opção estiver ligada, atira sozinha. */
+  private aid(dt: number, live: boolean) {
+    const c = this.o.controls, b = this.predictor.body;
+    c.auto = false;
+    if (c.device !== "touch" || !live || !c.active || !b?.alive) { this.locked = 0; return; }
+    const w = WEAPONS[WEAPON_IDS[b.weapon]], foes = this.seen.filter((t) => t.id !== this.me && t.flags & FF.alive && !(t.flags & FF.prot));
+    const a = assist(mapAt(this.view.map, this.predictor.tick), b, c.look, foes, Math.min(60, w.range));
+    c.sens *= a.slow;
+    // O puxão só acompanha quem está jogando com os dedos na tela.
+    if (c.touch.busy) { c.look.yaw += a.yaw * dt; c.look.pitch += a.pitch * dt; }
+    this.locked = a.on ? this.locked + dt : 0;
+    // Um décimo de segundo de reação, para não acertar quem só cruza a mira.
+    c.auto = this.opt.auto && this.locked > 0.1;
+  }
+  private locked = 0;
   /** Nomes só de quem está à vista: o HUD não pode denunciar ninguém atrás da parede. */
   private tags(p: { x: number; y: number; z: number }): Tag[] {
     return this.seen.flatMap((t) => {

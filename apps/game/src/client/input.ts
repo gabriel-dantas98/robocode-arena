@@ -1,5 +1,6 @@
-/** Teclado, mouse e controle reunidos em um único estado. */
+/** Teclado, mouse, controle e toque reunidos em um único estado. */
 import { WEAPON_IDS } from "../shared/fps/content";
+import { SHOOT, Touch, hasTouch } from "./touch";
 
 const MELEE = WEAPON_IDS.indexOf("terraform");
 export type Pad = { mx: number; mz: number; ax: number; az: number; pressed: Set<number>; down: Set<number> };
@@ -7,7 +8,19 @@ const DEAD = 0.2;
 const axis = (v = 0) => (Math.abs(v) < DEAD ? 0 : (v - Math.sign(v) * DEAD) / (1 - DEAD));
 
 export class Controls {
-  device: "keys" | "pad" = "keys";
+  private kind: "keys" | "pad" | "touch" = "keys";
+  get device() { return this.kind; }
+  set device(v) {
+    if (this.kind === v) return;
+    if (this.kind === "touch") this.touch.release();
+    this.kind = v;
+    document.body.dataset.device = v;
+  }
+  readonly touch: Touch;
+  /** Tiro automático: no toque, atira quando a mira passa sobre alguém. */
+  auto = false;
+  /** Nos tanques, direção do alvo mais próximo à vista. */
+  nearest: () => { a: number; d: number } | null = () => null;
   /** Posição do mouse em coordenadas de tela, de -1 a 1. */
   mouse = { x: 0, y: 0 };
   /** Só captura ações quando a partida está em foco. */
@@ -35,7 +48,7 @@ export class Controls {
 
   /** Captura o mouse. O navegador só aceita logo depois de um clique ou tecla. */
   lock() {
-    if (!this.fps || document.pointerLockElement === this.target) return;
+    if (!this.fps || this.device === "touch" || document.pointerLockElement === this.target) return;
     this.lockedAt = performance.now();
     try { void Promise.resolve(this.target.requestPointerLock()).catch(() => {}); } catch { /* sem suporte: o mouse segue funcionando solto */ }
   }
@@ -46,7 +59,24 @@ export class Controls {
     this.look.pitch = Math.max(-1.5, Math.min(1.5, this.look.pitch - dy));
   }
 
-  constructor(private readonly target: HTMLElement) {
+  constructor(private readonly target: HTMLElement, pad: HTMLElement) {
+    this.touch = new Touch(pad, {
+      enabled: () => this.active,
+      used: () => { this.device = "touch"; },
+      look: (dx, dy) => { const k = this.sens * 3.2; this.turn(dx * k, dy * k); },
+      tap: () => { this.taps.fire = true; },
+      act: (a) => {
+        if (a === "pause") this.onPause();
+        else if (a === "board") { this.board = !this.board; this.onScore(this.board); }
+        else if (a === "swap") this.onWeapon({ by: 1 });
+        else if (a === "jump") this.jump = true;
+        else if (a === "dash" || a === "nade") this.taps[a] = true;
+        else if (a === "super") this.taps.ability = true;
+        else if (a === "fire") this.taps.fire = true;
+      },
+    });
+    document.body.dataset.device = this.kind;
+    if (hasTouch()) this.device = "touch";
     document.addEventListener("pointerlockchange", () => {
       const was = this.locked;
       this.locked = document.pointerLockElement === target;
@@ -75,13 +105,14 @@ export class Controls {
     });
     window.addEventListener("keyup", (e) => { this.keys.delete(e.code); if (e.code === "Tab") this.onScore(false); });
     window.addEventListener("pointermove", (e) => {
+      if (e.pointerType !== "mouse") return;
       this.mouse.x = (e.clientX / innerWidth) * 2 - 1;
       this.mouse.y = 1 - (e.clientY / innerHeight) * 2;
       if (e.movementX || e.movementY) this.device = "keys";
-      if (this.active && this.fps && e.pointerType === "mouse" && e.timeStamp - this.lockedAt > 150 && Math.hypot(e.movementX, e.movementY) < 500) this.turn(e.movementX * this.sens, e.movementY * this.sens);
+      if (this.active && this.fps && e.timeStamp - this.lockedAt > 150 && Math.hypot(e.movementX, e.movementY) < 500) this.turn(e.movementX * this.sens, e.movementY * this.sens);
     });
     target.addEventListener("pointerdown", (e) => {
-      if (!this.active) return;
+      if (!this.active || e.pointerType !== "mouse") return;
       this.device = "keys";
       this.lock();
       this.buttons.add(e.button);
@@ -92,7 +123,10 @@ export class Controls {
     target.addEventListener("contextmenu", (e) => e.preventDefault());
     window.addEventListener("blur", () => this.release());
   }
+  private board = false;
   release() {
+    this.touch.release();
+    this.board = false;
     this.jump = false;
     this.keys.clear();
     this.buttons.clear();
@@ -135,16 +169,17 @@ export class Controls {
     const curve = (v: number) => v * Math.abs(v);
     this.turn(curve(p.ax) * dt * 3.6 * scale, curve(p.az) * dt * 2.4 * scale);
   }
-  get zoom() { return this.active && this.fps && (this.buttons.has(2) || !!this.pad?.down.has(6)); }
+  get zoom() { return this.active && this.fps && (this.buttons.has(2) || !!this.pad?.down.has(6) || this.touch.ads); }
   sampleFps() {
     const k = (...c: string[]) => c.some((x) => this.keys.has(x)), p = this.device === "pad" ? this.pad : null, t = this.taps, jump = this.jump;
     let mf = +k("KeyW", "ArrowUp") - +k("KeyS", "ArrowDown"), ms = +k("KeyD", "ArrowRight") - +k("KeyA", "ArrowLeft");
     if (p && (p.mx || p.mz)) { mf = -p.mz; ms = p.mx; }
+    if (this.device === "touch") { mf = -this.touch.move.y; ms = this.touch.move.x; }
     this.taps = { dash: false, ability: false, fire: false, nade: false };
     this.jump = false;
     if (!this.active) return { mf: 0, ms: 0, fire: false, tap: false, jump: false, dash: false, nade: false };
     return {
-      mf, ms, fire: this.buttons.has(0) || t.fire || !!p?.down.has(7), tap: t.fire,
+      mf, ms, fire: this.buttons.has(0) || t.fire || !!p?.down.has(7) || this.touch.fire || this.auto, tap: t.fire,
       jump: jump || k("Space") || !!p?.down.has(0), dash: t.dash, nade: t.nade,
     };
   }
@@ -164,6 +199,16 @@ export class Controls {
       else if (mx || mz) this.padAim = { a: Math.atan2(mz, mx), d: 8 };
       at = () => this.padAim;
     }
+    const touch = this.device === "touch" ? this.touch : null;
+    if (touch) {
+      ({ x: mx, y: mz } = touch.move);
+      const m = Math.hypot(touch.aim.x, touch.aim.y);
+      if (touch.aim.on) this.padAim = { a: Math.atan2(touch.aim.y, touch.aim.x), d: 3 + m * 14 };
+      // Toque rápido ou Super sem mirar: escolhe o alvo mais próximo à vista.
+      else if (this.taps.fire || this.taps.ability) this.padAim = this.nearest() ?? this.padAim;
+      else if (mx || mz) this.padAim = { a: Math.atan2(mz, mx), d: 8 };
+      at = () => this.padAim;
+    }
     const len = Math.hypot(mx, mz);
     if (len > 1) { mx /= len; mz /= len; }
     const { a, d } = at(), t = this.taps;
@@ -171,7 +216,7 @@ export class Controls {
     if (!this.active) return { mx: 0, mz: 0, aim: a, dist: d, fire: false, dash: false, ability: false };
     return {
       mx, mz, aim: a, dist: d,
-      fire: this.buttons.has(0) || t.fire || !!(pad && p.down.has(7)),
+      fire: this.buttons.has(0) || t.fire || !!(pad && p.down.has(7)) || (!!touch && Math.hypot(touch.aim.x, touch.aim.y) > SHOOT),
       dash: k("Space") || t.dash,
       ability: k("KeyE") || this.buttons.has(2) || t.ability,
     };

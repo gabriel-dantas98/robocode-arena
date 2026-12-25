@@ -29,7 +29,7 @@ class App {
   private home = new Home();
   private stage = new Stage();
   private sound = new Sound();
-  private controls = new Controls($("view"));
+  private controls = new Controls($("view"), $("pad"));
   private uiRoot = $("ui");
   private nav = new Nav(this.uiRoot);
   private hud = new Hud($("hud"));
@@ -54,6 +54,8 @@ class App {
   /** Último disparo próprio que já apareceu na tela. */
   private drawn = 0;
   private live = false;
+  /** Rivais do último quadro, para o tiro sem mira do toque. */
+  private foes: ViewTank[] = [];
   private level: BotLevel = "mid";
   private trainMode: ModeId = "ffa";
   /** Criado na primeira partida em primeira pessoa. */
@@ -79,6 +81,12 @@ class App {
     this.uiRoot.addEventListener("pointerover", (e) => { if (e.pointerType === "mouse" && (e.target as Element).closest(".item, .mode")) this.sound.move(); });
     this.controls.onPause = () => this.back();
     this.controls.onScore = (on) => this.hud.showBoard(on && this.screen === "game");
+    this.controls.nearest = () => {
+      const b = this.predictor.body, foes = this.foes.filter((t) => !t.hidden);
+      if (!b || !foes.length) return null;
+      const t = foes.reduce((n, f) => (Math.hypot(f.x - b.x, f.z - b.z) < Math.hypot(n.x - b.x, n.z - b.z) ? f : n));
+      return { a: Math.atan2(t.z - b.z, t.x - b.x), d: Math.hypot(t.x - b.x, t.z - b.z) };
+    };
     document.addEventListener("visibilitychange", () => {
       if (!document.hidden) { this.last = performance.now(); this.acc = 0; return; }
       // Sem quadros em segundo plano: avisa que o jogador soltou os controles.
@@ -93,7 +101,7 @@ class App {
       go();
     });
     this.home.dress(this.me);
-    this.show("title", ui.title(go));
+    this.show("title", ui.title(go, this.controls.device === "touch"));
     requestAnimationFrame((t) => this.frame(t));
   }
 
@@ -107,7 +115,7 @@ class App {
     this.uiRoot.replaceChildren(...(node ? [node] : []));
     const game = screen === "game";
     this.nav.enabled = !!node;
-    this.controls.fps = this.firstPerson;
+    this.controls.fps = this.controls.touch.fps = this.firstPerson;
     this.controls.active = game && !node;
     if (!this.controls.active) this.controls.unlock();
     $("hud").hidden = !game;
@@ -124,11 +132,18 @@ class App {
   private enter() {
     this.sound.unlock();
     this.sound.click();
+    if (this.controls.device === "touch") void this.fullscreen(true).catch(() => { /* o iPhone não permite: segue na página */ });
     const m = location.pathname.match(/^\/g\/([^/]+)/);
     if (!m) return this.menu();
     const code = m[1].toUpperCase();
     const token = Net.saved(code);
     this.withProfile(() => this.connect({ do: "join", code }, token));
+  }
+  /** Tela cheia e deitada, onde o navegador deixa. */
+  private async fullscreen(on: boolean) {
+    if (!on) return document.exitFullscreen();
+    await document.documentElement.requestFullscreen?.({ navigationUI: "hide" });
+    await (screen.orientation as ScreenOrientation & { lock?(o: string): Promise<void> } | undefined)?.lock?.("landscape").catch(() => { /* só no celular */ });
   }
   private menu() {
     this.paused = false;
@@ -150,7 +165,7 @@ class App {
   }
   private train() {
     const home = () => this.menu();
-    this.show("train", ui.train(this.level, this.trainMode, {
+    this.show("train", ui.train(this.level, this.trainMode, this.controls.device === "touch", {
       mode: (m) => { this.trainMode = m; this.train(); },
       set: (l) => { this.level = l; this.train(); },
       go: () => this.withProfile(() => this.connect({ do: "train", level: this.level, mode: this.trainMode })),
@@ -172,7 +187,8 @@ class App {
   private options(back: () => void) {
     const screen: Screen = this.screen === "game" ? "game" : "options";
     const draw = () => this.show(screen, ui.options(this.opt, {
-      back, fullscreen: () => void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => this.toast("O navegador não permitiu tela cheia."))),
+      back, fullscreen: document.fullscreenEnabled ? () => void this.fullscreen(!document.fullscreenElement).catch(() => this.toast("O navegador não permitiu tela cheia.")) : null,
+      touch: this.controls.device === "touch",
       set: (p) => {
         this.opt = { ...this.opt, ...p };
         saveOptions(this.opt);
@@ -378,7 +394,7 @@ class App {
     const dt = Math.min(0.1, Math.max(0, (now - this.last) / 1000));
     this.last = now;
     this.frames++;
-    if (now - this.fpsAt > 500) { this.fps = Math.round((this.frames * 1000) / (now - this.fpsAt)); this.frames = 0; this.fpsAt = now; }
+    if (now - this.fpsAt > 500) { if (this.controls.device === "touch" && this.screen === "game" && !document.hidden) this.engine.adapt((this.frames * 1000) / (now - this.fpsAt)); this.fps = Math.round((this.frames * 1000) / (now - this.fpsAt)); this.frames = 0; this.fpsAt = now; }
     const pad = this.controls.poll();
     if (pad && this.screen === "title" && pad.pressed.size) this.enter();
     else if (pad && this.nav.enabled) this.nav.pad(pad, now);
@@ -449,15 +465,16 @@ class App {
       Object.assign(mine, real, { x: p.x, z: p.z, vx: body.vx, vz: body.vz, body: body.body, turret: body.turret });
       fx = p.x; fz = p.z;
       if (body.alive) {
-        const pad = this.controls.device === "pad";
+        const pad = this.controls.device !== "keys";
         const a = pad ? { a: body.turret, d: 9 } : this.aim();
         if (!this.live) mine.turret = a.a;
         ax = Math.cos(a.a) * a.d; az = Math.sin(a.a) * a.d;
-        if (pad) cursor = this.arena.screen(fx + ax, 0.8, fz + az);
+        if (pad && (this.controls.device === "pad" || this.controls.touch.aim.on)) cursor = this.arena.screen(fx + ax, 0.8, fz + az);
       }
     }
     const { shots, world } = this.predictor;
     const foes = tanks.filter((t) => t.id !== this.id && t.flags & FLAG.alive && !(t.flags & FLAG.leap) && !(teams && t.team === this.people.get(this.id)?.team));
+    this.foes = foes;
     for (const e of shots.update(dt, world, foes)) this.event(e);
     const bullets = shots.merge(s.bullets, this.id);
     // Medido pelos testes: do disparo ao primeiro quadro com o projétil.

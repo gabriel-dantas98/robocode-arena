@@ -45,8 +45,10 @@ export class Hud {
   private falls = new Map<number, number>();
 
   constructor(readonly root: HTMLElement) {
+    this.dash.root.dataset.act = "dash";
+    this.ability.root.dataset.act = "super";
     root.append(this.labels,
-      el("div", { cls: "top" }, el("div", { cls: "score a" }, this.left), el("div", {}, this.timer, this.caption), el("div", { cls: "score b" }, this.right)),
+      el("div", { cls: "top", "data-act": "board" }, el("div", { cls: "score a" }, this.left), el("div", {}, this.timer, this.caption), el("div", { cls: "score b" }, this.right)),
       this.feed, this.hurt, this.banner, this.pops, this.death,
       el("div", { cls: "vitals" }, el("div", { cls: "who" }, this.version, this.cls, el("div", { cls: "xp" }, this.xp)), el("div", { cls: "hp" }, this.hpFill, this.shieldFill, this.hpText), this.ammo, this.buffs),
       el("div", { cls: "skills" }, this.dash.root, this.ability.root),

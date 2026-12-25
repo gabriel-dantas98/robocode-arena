@@ -112,6 +112,23 @@ O jogo rápido sorteia o mapa, e a sala deixa escolher. As plantas ficam em `src
 
 Nos mesmos mapas, todos começam com a mesma arma e ganham a próxima a cada 2 eliminações: GoGun, Rustgun, K8sMiniGun, Dockzooka, PrometheusFireGun, OTelescope, Pystol, LambdaSniper e, por fim, a marreta TerraformHammer. Vence quem completar as nove, com 18 eliminações. A munição não acaba e a versão do robô não dá vantagem. A ordem e a quantidade ficam em `LADDER` e `RUNG`, em `src/shared/fps/content.ts`; se mudar, ajuste a meta de `gungame` em `src/shared/content.ts`.
 
+## No celular
+
+Abra o mesmo link e jogue com a tela deitada. Vale nos três modos, na mesma sala de quem está no computador.
+
+| | FPS e Gun Game | Tanques |
+|---|---|---|
+| Lado esquerdo | Anda | Anda |
+| Lado direito | Gira a câmera | Mira e atira enquanto arrasta; um toque rápido acerta o mais próximo |
+| Botões | Atirar, Pular, Dash, Mira e granada | Dash e Super |
+| Trocar arma / Placar | Toque no nome da arma / nos pontos | Toque nos pontos |
+
+O FPS atira sozinho quando a mira passa sobre alguém (dá para desligar em Opções) e segura um pouco a mira perto do alvo. O dano é conferido pelo servidor como o de todo mundo. O celular começa na qualidade baixa, e a resolução cai sozinha se os quadros não acompanharem.
+
+No Android, o jogo abre em tela cheia. No iPhone, use Compartilhar → Adicionar à Tela de Início para tirar a barra do Safari.
+
+O código fica em `src/client/touch.ts` e `src/client/fps/assist.ts`.
+
 ## Tanques
 
 | Ação | Teclado e mouse | Controle |

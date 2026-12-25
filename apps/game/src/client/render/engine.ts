@@ -6,6 +6,7 @@ import {
 import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+import { hasTouch } from "../touch";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 
 export type Quality = "low" | "medium" | "high";
@@ -39,8 +40,22 @@ export class Engine {
     }
     this.resize();
   }
+  /** Resolução dinâmica do celular: cai quando os quadros não acompanham e volta quando sobra. */
+  private scale = 1;
+  private slack = 0;
+  adapt(fps: number) {
+    this.slack = fps < 45 ? Math.min(0, this.slack) - 1 : fps > 57 ? Math.max(0, this.slack) + 1 : 0;
+    // Desce depois de 1,5 s ruim; só sobe depois de 10 s bons, para não ficar oscilando.
+    const next = this.slack <= -3 ? this.scale - 0.15 : this.slack >= 20 ? this.scale + 0.15 : this.scale;
+    if (next === this.scale) return;
+    this.slack = 0;
+    const s = Math.max(0.55, Math.min(1, next));
+    if (s !== this.scale) { this.scale = s; this.resize(); }
+  }
   resize() {
-    const ratio = Math.min(devicePixelRatio, this.quality === "high" ? 2 : 1) * (this.quality === "low" ? 0.8 : 1);
+    // Tela de celular tem pixels pequenos: com um por ponto, a imagem ficaria borrada.
+    const small = hasTouch(), cap = this.quality === "high" ? 2 : small ? 1.5 : 1;
+    const ratio = Math.min(devicePixelRatio, cap) * (small ? this.scale : this.quality === "low" ? 0.8 : 1);
     this.gl.setPixelRatio(ratio);
     this.gl.setSize(innerWidth, innerHeight, false);
     this.composer?.setPixelRatio(ratio);

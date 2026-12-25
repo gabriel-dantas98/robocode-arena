@@ -20,7 +20,7 @@
 <p class="lead">Como um FPS cabe em uma aba do navegador, e o que deu errado no caminho.</p>
 <div class="cols">
 <aside class="toc" aria-label="Nesta página">
-  <a href="#pecas">As peças</a><a href="#tiro">O tiro que não espera</a><a href="#passado">Atirar no passado</a><a href="#mapas">Mapas que se mexem</a><a href="#arte">Arte sem arquivos</a><a href="#nomes">Armas e nomes</a><a href="#bots">Bots</a><a href="#limites">Quanto aguenta</a><a href="#trailer">Como gravamos o trailer</a><a href="#codigo">Onde está no código</a>
+  <a href="#pecas">As peças</a><a href="#tiro">O tiro que não espera</a><a href="#passado">Atirar no passado</a><a href="#mapas">Mapas que se mexem</a><a href="#arte">Arte sem arquivos</a><a href="#nomes">Armas e nomes</a><a href="#bots">Bots</a><a href="#celular">No celular</a><a href="#limites">Quanto aguenta</a><a href="#trailer">Como gravamos o trailer</a><a href="#codigo">Onde está no código</a>
 </aside>
 <article>
 
@@ -74,6 +74,11 @@
 <h2 id="bots">Bots</h2>
 <p>Os bots jogam com as mesmas entradas de uma pessoa: andar, mirar, pular e atirar. Eles têm tempo de reação, erro de mira e giro limitado, e só atacam quem conseguem ver. Para andar, usam uma grade de um metro com os dois andares do mapa, e refazem o caminho quando um pod cai na frente ou o chão pega fogo.</p>
 
+<h2 id="celular">No celular</h2>
+<p>O analógico nasce embaixo do dedo, onde ele tocar. Do outro lado, qualquer ponto livre gira a câmera, e o botão de atirar também: dá para mirar sem levantar o polegar.</p>
+<p>Polegar não tem a precisão de um mouse. Por isso, perto de um alvo à vista, a mira desacelera e é puxada de leve. Em cima dele, o tiro sai sozinho depois de um décimo de segundo. A ajuda só mexe na câmera de quem joga; o servidor confere o tiro com a regra de sempre.</p>
+<p>A resolução cai um degrau quando os quadros não acompanham e volta quando sobra folga.</p>
+
 <h2 id="limites">Quanto aguenta</h2>
 <p>Medimos com clientes de mentira que andam e atiram sem parar, em salas de dez:</p>
 <table>
@@ -86,6 +91,7 @@
 
 <h2 id="trailer">Como gravamos o trailer</h2>
 <p>Sem placa de vídeo. O jogo rodou em um navegador com o relógio falso: cada quadro podia levar mais de um segundo para ser desenhado que, no vídeo, ele durava 1/30 de segundo. Um bot segurou os controles, contra outros bots, com sorteio fixo para repetir a mesma partida quantas vezes fosse preciso.</p>
+<p>A trilha é um programa: batida, baixo e melodia saem de contas, sem nenhum áudio gravado. O gancho é o bipe do pager da primeira cena. São 150 batidas por minuto porque, a 30 quadros por segundo, cada batida dura exatos 12 quadros, e todo corte cai em cima dela.</p>
 <p>Gravar serviu de teste. Foi no trailer que vimos o balão do cachorro estourado de brilho, com o "This is fine." ilegível na qualidade alta.</p>
 
 <h2 id="codigo">Onde está no código</h2>
@@ -96,6 +102,7 @@
   <tr><td>Mapas em movimento e portais</td><td><code>shared/fps/live.ts</code></td></tr>
   <tr><td>Números das armas</td><td><code>shared/fps/content.ts</code></td></tr>
   <tr><td>Modelos das armas e dos robôs</td><td><code>client/fps/models.ts</code></td></tr>
+  <tr><td>Controles de toque</td><td><code>client/touch.ts</code></td></tr>
   <tr><td>Som e música</td><td><code>client/audio.ts</code></td></tr>
   <tr><td>Erros de quem cai</td><td><code>shared/errors.ts</code></td></tr>
 </table>
