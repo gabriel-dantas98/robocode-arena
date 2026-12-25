@@ -366,7 +366,7 @@ class App {
   private results(m: EndMsg) {
     const color = (r: EndMsg["rows"][number]) => r.color;
     const top = m.mode === "teams" && m.winner >= 0 ? m.rows.filter((r) => r.team === m.winner) : m.rows;
-    this.stage.show(top.slice(0, 3).map((r) => ({ cls: r.cls, color: color(r), level: r.level, robot: isFps(m.mode) })), true);
+    this.stage.show(top.slice(0, 3).map((r) => ({ cls: r.cls, color: color(r), level: r.level, name: r.name, robot: isFps(m.mode) })), true);
     const go = () => { this.end = null; if (this.room?.phase === "match") this.enterGame(); else this.roomScreen(); };
     this.show("result", ui.result(m, this.id, { room: go, leave: () => this.leave() }), go);
   }
