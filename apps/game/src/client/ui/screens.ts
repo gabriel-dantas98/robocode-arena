@@ -32,7 +32,7 @@ export function menu(a: { quick: Fn; fps: Fn; guns: Fn; create: Fn; join: Fn; tr
   return el("section", { cls: "screen menu" }, logo(),
     el("nav", { "aria-label": "Menu" },
       el("div", { cls: "modes" },
-        mode("FPS", "Primeira pessoa num cluster Kubernetes", "até 10 pessoas", "robots", a.fps, { autofocus: true }),
+        mode("FPS", "Primeira pessoa, em seis mapas de infraestrutura", "até 10 pessoas", "robots", a.fps, { autofocus: true }),
         mode("Gun Game", `A arma muda a cada ${RUNG} eliminações`, null, "guns", a.guns),
         mode("Tanques", "Nove tecnologias, quatro mapas", null, "tanks", a.quick)),
       el("div", { cls: "items" },

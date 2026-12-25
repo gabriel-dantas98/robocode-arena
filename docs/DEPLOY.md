@@ -1,5 +1,7 @@
 # Deploy do Infra Arena
 
+Referência das opções. Primeira vez? Siga o [passo a passo](SELF-HOST.md).
+
 - **[Cloudflare](#cloudflare):** hospedado lá, sem máquina sua ligada. É o caminho para jogar pela internet.
 - **[Docker Compose](#docker-compose):** na sua infraestrutura.
 - **[Capacidade](#capacidade):** quantas pessoas cada opção aguenta.

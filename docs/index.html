@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Infra Arena: tiro multiplayer no navegador</title>
+<meta name="description" content="FPS, Gun Game e tanques com as ferramentas que você usa no trabalho. Abra o link e jogue, sem instalar nada.">
+<meta property="og:title" content="Infra Arena">
+<meta property="og:description" content="Tiro multiplayer no navegador, com as ferramentas que você usa no trabalho.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://gabriel-dantas98.github.io/robocode-arena/assets/trailer.jpg">
+<meta name="theme-color" content="#0a1016">
+<link rel="icon" href="assets/logo.svg">
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<nav aria-label="Principal"><div class="wrap">
+  <a class="logo" href="#topo"><img src="assets/logo.svg" alt="">Infra Arena</a>
+  <a href="#mapas">Mapas</a><a href="#armas">Armas</a><a href="#hospede">Hospede</a><a href="bastidores.html">Bastidores</a>
+</div></nav>
+
+<header class="hero" id="topo"><div class="wrap">
+  <h1><small>INFRA</small>ARENA</h1>
+  <p>Tiro multiplayer no navegador, com as ferramentas que você usa no trabalho.</p>
+  <div class="row"><a class="btn" href="https://infra-arena.gabsdevops.workers.dev">Jogar agora</a><a class="btn dark" href="#trailer">Ver o trailer</a></div>
+</div></header>
+
+<main>
+<section class="trailer" id="trailer"><div class="wrap">
+  <video controls playsinline preload="none" poster="assets/trailer.jpg" src="assets/trailer.mp4" aria-label="Trailer do Infra Arena, com cenas de jogo"></video>
+  <p class="cap">Gravado no próprio jogo, em partidas contra bots. A trilha e os sons também saem dele.</p>
+</div></section>
+
+<section id="mapas" style="padding-top:0"><div class="wrap">
+  <h2>Cada mapa tem um jeito de derrubar você</h2>
+  <div class="maps">
+    <div role="tablist" aria-label="Mapas" aria-orientation="vertical"></div>
+    <div role="tabpanel" id="mapa" aria-live="polite"><img src="assets/fps-cluster.jpg" width="960" height="540" alt=""><p class="about"></p></div>
+  </div>
+</div></section>
+
+<section class="guns" id="armas"><div class="wrap">
+  <h2>Nove armas, batizadas no trocadilho</h2>
+  <p class="lead">Você nasce com a GoGun e a TerraformHammer. As outras estão pelo mapa, ou vêm uma a uma no Gun Game.</p>
+  <div class="grid">
+    <div class="gun" style="--c:#5fd4ee"><img loading="lazy" src="assets/armas/go.webp" width="640" height="320" alt=""><h3>GoGun</h3><p>Metralhadora. A munição não acaba.</p></div>
+    <div class="gun" style="--c:#e8713a"><img loading="lazy" src="assets/armas/rust.webp" width="640" height="320" alt=""><h3>Rustgun</h3><p>Escopeta de nove chumbos, para perto.</p></div>
+    <div class="gun" style="--c:#ff9d2e"><img loading="lazy" src="assets/armas/lambda.webp" width="640" height="320" alt=""><h3>LambdaSniper</h3><p>Sniper com cold start: o segundo tiro sai mais rápido.</p></div>
+    <div class="gun" style="--c:#4ea1ff"><img loading="lazy" src="assets/armas/docker.webp" width="640" height="320" alt=""><h3>Dockzooka</h3><p>Lança contêineres, que explodem no impacto.</p></div>
+    <div class="gun" style="--c:#f5a800"><img loading="lazy" src="assets/armas/otel.webp" width="640" height="320" alt=""><h3>OTelescope</h3><p>Rifle de três sinais por disparo.</p></div>
+    <div class="gun" style="--c:#ffd43b"><img loading="lazy" src="assets/armas/python.webp" width="640" height="320" alt=""><h3>Pystol</h3><p>Revólver. Poucos tiros, e cada um dói.</p></div>
+    <div class="gun" style="--c:#6d9bff"><img loading="lazy" src="assets/armas/kubernetes.webp" width="640" height="320" alt=""><h3>K8sMiniGun</h3><p>Minigun. Gira antes de atirar e pesa para andar.</p></div>
+    <div class="gun" style="--c:#ff6a2b"><img loading="lazy" src="assets/armas/prometheus.webp" width="640" height="320" alt=""><h3>PrometheusFireGun</h3><p>Lança-chamas. De perto, não sobra métrica.</p></div>
+    <div class="gun" style="--c:#a67cf5"><img loading="lazy" src="assets/armas/terraform.webp" width="640" height="320" alt=""><h3>TerraformHammer</h3><p>Marreta. A última arma do Gun Game.</p></div>
+  </div>
+</div></section>
+
+<section><div class="wrap modes">
+  <div>
+    <h2>Três modos, uma sala</h2>
+    <dl>
+      <dt>FPS</dt><dd>Todos contra todos, até 10 pessoas. Vence quem chegar a 20 eliminações.</dd>
+      <dt>Gun Game</dt><dd>Duas eliminações trocam a sua arma. Passe pelas nove.</dd>
+      <dt>Tanques</dt><dd>Até 12, solo ou em times, vistos de cima. Nove tanques, cada um com um Super.</dd>
+    </dl>
+    <p class="lead">Faltou gente? Bots completam as vagas.</p>
+  </div>
+  <img loading="lazy" src="assets/tanques.jpg" width="960" height="540" alt="Batalha de tanques vista de cima">
+</div></section>
+
+<section class="fire"><div class="wrap modes">
+  <img loading="lazy" src="assets/fps-oncall.jpg" width="960" height="540" alt="Um cachorro caramelo de chapéu, sentado à mesa com café, enquanto o mapa pega fogo. No balão: This is fine.">
+  <div>
+    <h2>Ninguém é eliminado. Dá OOMKilled.</h2>
+    <p class="lead">Quem cai recebe um erro de produção, conforme a tecnologia que derrubou: <code>panicked at unwrap()</code>, <code>nil pointer dereference</code>, <code>ORA-12154</code>. Cair três vezes seguidas dá CrashLoopBackOff.</p>
+  </div>
+</div></section>
+
+<section id="hospede"><div class="wrap">
+  <h2>Hospede para o seu time</h2>
+  <p class="lead">Dois contêineres, sem banco de dados. Uma máquina de 1 vCPU e 1 GB dá conta do time, e cabe também no plano grátis da Cloudflare.</p>
+  <div class="cmd"><pre><code>git clone https://github.com/gabriel-dantas98/robocode-arena.git infra-arena
+cd infra-arena
+docker compose up -d --build</code></pre><button type="button" id="copiar">Copiar</button></div>
+  <p class="lead">Abra <code>http://localhost:7610</code> e mande o IP da máquina para o time.</p>
+  <div class="row" style="margin-top:26px"><a class="btn" href="https://github.com/gabriel-dantas98/robocode-arena/blob/main/docs/SELF-HOST.md">Ver o passo a passo</a><a class="btn dark" href="bastidores.html">Como o jogo foi feito</a></div>
+</div></section>
+</main>
+
+<footer><div class="wrap"><span>Projeto independente, sem vínculo com as marcas citadas.</span><a href="https://github.com/gabriel-dantas98/robocode-arena">Código no GitHub</a></div></footer>
+
+<script>
+const MAPAS = [
+  ["cluster", "Kubernetes", "#6d9bff", "O cluster está vivo: a cada 8 segundos, pods caem e outros sobem em outro lugar. De vez em quando, um node inteiro fica NotReady."],
+  ["aws", "AWS", "#ff9900", "Portais ligam as quatro zonas ao balanceador. Passam você, seus tiros e suas granadas, e as rotas mudam a cada 25 segundos."],
+  ["onprem", "On-premise", "#8fd694", "Corredores apertados de racks, cabo para todo lado e briga de perto."],
+  ["azure", "Azure", "#35a7ff", "Ilhas no céu, ligadas por pontes. Não há chão: caiu da nuvem, está fora."],
+  ["oracle", "Oracle", "#f04b3c", "Um data center em labirinto. A cada 28 segundos vem a auditoria e mostra todos através das paredes. Depois, as partições mudam de lugar."],
+  ["oncall", "Oncall", "#ff7a3d", "Você está dentro de um dashboard, de plantão. Quando o pager toca, o fogo toma o chão, e só as barras do gráfico escapam."],
+];
+const lista = document.querySelector("[role=tablist]"), img = document.querySelector("#mapa img"), sobre = document.querySelector("#mapa .about");
+const abas = MAPAS.map(([id, nome, cor], i) => {
+  const b = Object.assign(document.createElement("button"), { type: "button", textContent: nome, id: "aba-" + id });
+  b.setAttribute("role", "tab"); b.setAttribute("aria-controls", "mapa"); b.style.setProperty("--c", cor);
+  b.onclick = () => abrir(i);
+  b.onkeydown = (e) => { const d = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key]; if (d) { e.preventDefault(); const n = (i + d + abas.length) % abas.length; abrir(n); abas[n].focus(); } };
+  lista.append(b); return b;
+});
+function abrir(i) {
+  const [id, nome, , texto] = MAPAS[i];
+  abas.forEach((b, k) => { b.setAttribute("aria-selected", k === i); b.tabIndex = k === i ? 0 : -1; });
+  document.getElementById("mapa").setAttribute("aria-labelledby", "aba-" + id);
+  img.src = `assets/fps-${id}.jpg`; img.alt = `Mapa ${nome}, em primeira pessoa`; sobre.textContent = texto;
+}
+abrir(0);
+const copiar = document.getElementById("copiar");
+copiar.onclick = async () => {
+  try { await navigator.clipboard.writeText(document.querySelector(".cmd code").textContent); copiar.textContent = "Copiado"; } catch { copiar.textContent = "Selecione e copie"; }
+  setTimeout(() => { copiar.textContent = "Copiar"; }, 2000);
+};
+document.querySelector('a[href="#trailer"]').addEventListener("click", () => document.querySelector("video").play().catch(() => {}));
+</script>
+</body>
+</html>

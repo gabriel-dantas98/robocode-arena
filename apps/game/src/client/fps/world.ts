@@ -233,7 +233,8 @@ export class FpsWorld {
         c.fillStyle = "#ffffff"; c.beginPath(); c.roundRect(12, 12, 488, 176, 40); c.fill(); c.beginPath(); c.moveTo(220, 180); c.lineTo(256, 246); c.lineTo(300, 180); c.fill();
         c.fillStyle = "#1c2128"; c.font = font(62); c.textAlign = "center"; c.textBaseline = "middle"; c.fillText("This is fine.", 256, 102);
       });
-      const say = new Sprite(new SpriteMaterial({ map: text, transparent: true, depthWrite: false }));
+      // Abaixo do limiar do brilho: branco puro estoura e apaga o texto.
+      const say = new Sprite(new SpriteMaterial({ map: text, color: "#b9bcc2", transparent: true, depthWrite: false }));
       say.scale.set(2.5, 1.25, 1); say.position.set(-2.95, 4.25, 0);
       g.add(say);
     }

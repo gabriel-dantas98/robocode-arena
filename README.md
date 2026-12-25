@@ -9,10 +9,16 @@
 
 <p align="center">
   <a href="https://infra-arena.gabsdevops.workers.dev"><b>Jogar agora</b></a> ·
+  <a href="docs/assets/trailer.mp4">Trailer</a> ·
   <a href="#hospede-o-seu">Hospede o seu</a> ·
   <a href="#fps">FPS</a> ·
   <a href="#tanques">Tanques</a> ·
   <a href="#desenvolvimento">Desenvolvimento</a>
+</p>
+
+<p align="center">
+  <a href="docs/assets/trailer.mp4"><img src="docs/assets/trailer.jpg" alt="Assistir ao trailer" width="100%"></a><br>
+  <a href="docs/assets/trailer.mp4">Assistir ao trailer (1 min, com som)</a>
 </p>
 
 | | |
@@ -40,7 +46,9 @@ docker compose up -d --build
 
 Abra **http://localhost:7610**. Para jogar com o time, use o IP ou o domínio da máquina no lugar de `localhost`.
 
-Sem máquina própria, [publique na Cloudflare](docs/DEPLOY.md#cloudflare); cabe no plano grátis. HTTPS, túnel, variáveis e [quantas pessoas cada opção aguenta](docs/DEPLOY.md#capacidade) estão em [docs/DEPLOY.md](docs/DEPLOY.md).
+O **[passo a passo](docs/SELF-HOST.md)** vai da máquina vazia ao link para o time, com HTTPS, túnel e o que fazer quando algo falha. Sem máquina própria, [publique na Cloudflare](docs/SELF-HOST.md#sem-servidor-cloudflare); cabe no plano grátis.
+
+Variáveis, operação e [quantas pessoas cada opção aguenta](docs/DEPLOY.md#capacidade) estão em [docs/DEPLOY.md](docs/DEPLOY.md).
 
 ## FPS
 
@@ -136,6 +144,8 @@ Cada tanque homenageia uma tecnologia. Causar dano carrega o Super.
 - **Mapas:** Datacenter, Dashboard do Grafana, Cluster Kubernetes e Landscape da CNCF. As caixas quebram.
 
 ## Desenvolvimento
+
+A página do projeto, com os bastidores do jogo, fica em `docs/` (`index.html` e `bastidores.html`) e é HTML puro. Para ver, rode `python3 -m http.server -d docs` e abra http://localhost:8000.
 
 ```bash
 cd apps/game
