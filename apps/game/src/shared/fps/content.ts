@@ -52,11 +52,12 @@ export const NADE = {
 
 /** Caixa sólida, dos cantos mínimos aos máximos. */
 export type Solid = { x0: number; y0: number; z0: number; x1: number; y1: number; z1: number; mat: "wall" | "deck" | "step" | "rack" | "pod" | "rail" | "core" | "roof" };
-export type Pad = { x: number; z: number; /** Onde cai quem anda na direção sugerida; usado pelos bots. */ to: [number, number, number] };
+export type Pad = { x: number; z: number; /** Altura do piso onde fica; sem ela, o chão. */ y?: number; /** Onde cai quem anda na direção sugerida; usado pelos bots. */ to: [number, number, number] };
 export type FpsPickup = { x: number; y: number; z: number; kind: WeaponId | "health" };
-export const FPS_MAP_IDS = ["cluster", "aws", "onprem"] as const;
+export const FPS_MAP_IDS = ["cluster", "aws", "onprem", "azure"] as const;
 export type FpsMapId = (typeof FPS_MAP_IDS)[number];
 export type FpsMap = { id: FpsMapId; name: string; text: string; hw: number; hd: number; solids: Solid[]; pads: Pad[]; pickups: FpsPickup[]; spawns: [number, number, number][]; labels: { text: string; x: number; y: number; z: number; turn: number }[];
+  /** Não há chão: quem passa para baixo desta altura cai do mapa. */ abyss?: number;
   /** Mapa vivo: onde um pod pode subir. Os `replicas` primeiros começam de pé. */ sites?: Solid[]; replicas?: number;
   /** Mapa sem os pods, quando este é o retrato de um momento. */ base?: FpsMap };
 

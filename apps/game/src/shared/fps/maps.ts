@@ -66,4 +66,38 @@ export const ONPREM: FpsMap = {
   labels: both([{ text: "sala-cofre", x: 16, y: 3.9, z: -15.95, turn: 0 }, { text: "rack-42", x: -4, y: 3.9, z: -15.95, turn: 0 }], (l) => ({ ...l, text: l.text === "rack-42" ? "não desligar" : "backup", x: -l.x, z: -l.z, turn: Math.PI })),
 };
 
-export const FPS_MAPS: Record<FpsMapId, FpsMap> = { cluster: CLUSTER, aws: AWS, onprem: ONPREM };
+// ───────────── Azure: ilhas no céu, sem chão ─────────────
+
+const azure: B[] = [
+  // Ilha noroeste, a 4 m, com um terraço a 5,5 m.
+  ["deck", -28, 3.2, -20, -14, 4, -8], ["deck", -28, 4, -20, -21, 5.5, -14], ["step", -21, 4, -19, -20, 5, -16], ["step", -20, 4, -19, -19, 4.5, -16],
+  ["wall", -20, 4, -20, -14.5, 8, -19.6], ["rail", -28, 5.5, -20, -21, 6.5, -19.7], ["rail", -28, 5.5, -19.7, -27.7, 6.5, -14], ["rack", -28, 4, -13, -27, 6.4, -9],
+  ["pod", -20.5, 4, -13.5, -18, 5.2, -11], ["pod", -25, 5.5, -16.4, -23, 6.6, -14.4], ["pod", -16, 4, -15.5, -14, 5.2, -13.5],
+  // Ilha nordeste, a 6 m: a mais alta.
+  ["deck", 12, 5.2, -20, 27, 6, -9], ["wall", 16, 6, -20, 23, 10, -19.6], ["rail", 17, 6, -9.3, 26, 7, -9], ["pod", 18, 6, -15, 20.5, 8.2, -12.5], ["pod", 14, 6, -13, 15.5, 7.2, -11], ["rack", 26, 6, -18, 27, 8.4, -13],
+  // Ilha norte e as pontes dos dois lados.
+  ["deck", -5, 3.2, -21, 5, 4, -15], ["pod", -1.2, 4, -17.4, 1.2, 5.2, -16.2],
+  ["deck", -14, 3.6, -19, -5, 4, -17], ["deck", 5, 3.6, -19, 8, 4, -17], ["step", 8, 3.6, -19, 9, 4.5, -17], ["step", 9, 3.6, -19, 10, 5, -17], ["step", 10, 3.6, -19, 12, 5.5, -17],
+  // Ponte da ilha noroeste ao centro.
+  ["deck", -14, 3.6, -11, -5, 4, -9], ["deck", -7, 3.6, -9, -5, 4, -6],
+  // Descida da ilha nordeste ao centro.
+  ["step", 12, 3.6, -9, 14.5, 5.5, -8], ["step", 12, 3.6, -8, 14.5, 5, -7], ["step", 12, 3.6, -7, 14.5, 4.5, -6], ["deck", 8, 3.6, -6, 14.5, 4, -4],
+  // Ponte oeste, que sobe até a ilha sudoeste, e a ilhota do atalho.
+  ["deck", -25, 3.6, -8, -22, 4, 6], ["step", -25, 3.6, 6, -22, 4.5, 7], ["step", -25, 3.6, 7, -22, 5, 8], ["step", -25, 3.6, 8, -22, 5.5, 9], ["deck", -22, 3.6, -2, -19.5, 4, 1],
+  ["deck", -17, 3.2, -2.5, -11.5, 4, 2.5], ["pod", -15.5, 4, 1, -13.5, 5.2, 2.5],
+  // Centro, com a varanda onde se cai vindo da ilha norte.
+  ["deck", -4.5, 3.6, -9.5, -1.5, 4, -6], ["pod", -6.5, 4, -4, -4.5, 5.2, -2], ["rail", 1, 4, -6, 8, 5, -5.7],
+  ["pod", 2, 4, -1, 4, 5.2, 1],
+];
+export const AZURE: FpsMap = {
+  id: "azure", name: "Azure", text: "Ilhas no céu, ligadas por pontes. Não há chão: quem cai da nuvem está fora.", hw: 30, hd: 23, abyss: 1.2,
+  solids: [...both(azure.map(solid), spin), solid(["deck", -8, 3.2, -6, 8, 4, 6]), solid(["core", -2, 4, -1.5, 2, 6.4, 1.5])],
+  pads: both<Pad>([{ x: -20.6, z: -0.5, y: 4, to: [-15.5, 4, -0.5] }, { x: -12.6, z: -1, y: 4, to: [-6.6, 4, -0.5] }, { x: -3, z: -15.8, y: 4, to: [-3, 4, -7.6] }], (p) => ({ ...p, x: -p.x, z: -p.z, to: spin3(p.to) })),
+  pickups: [{ x: 0, y: 6.4, z: 0, kind: "lambda" }, ...twin([
+    { x: -17, y: 4, z: -9.5, kind: "rust" }, { x: -26, y: 5.5, z: -18, kind: "docker" }, { x: 24.5, y: 6, z: -17.5, kind: "otel" }, { x: 0, y: 4, z: -19.8, kind: "python" },
+    { x: -16, y: 4, z: -1.2, kind: "kubernetes" }, { x: -3, y: 4, z: 4, kind: "prometheus" }, { x: -25, y: 4, z: -11, kind: "health" }, { x: 13.5, y: 6, z: -18, kind: "health" }])],
+  spawns: spots([[-22.5, 5.5, -18], [-16.5, 4, -17.5], [23, 6, -11], [16.5, 6, -17], [3, 4, -19.5], [-23.5, 4, -4]]),
+  labels: both([{ text: "brazilsouth", x: -17.25, y: 6.4, z: -19.55, turn: 0 }, { text: "eastus2", x: 19.5, y: 8.4, z: -19.55, turn: 0 }], (l) => ({ ...l, text: l.text === "eastus2" ? "sem cota" : "westeurope", x: -l.x, z: -l.z, turn: Math.PI })),
+};
+
+export const FPS_MAPS: Record<FpsMapId, FpsMap> = { cluster: CLUSTER, aws: AWS, onprem: ONPREM, azure: AZURE };

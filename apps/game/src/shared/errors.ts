@@ -2,8 +2,11 @@
 import type { ClassId } from "./content";
 
 export const COMMON = ["NullPointerException", "OOMKilled", "Segmentation fault", "Stack overflow", "SIGKILL", "502 Bad Gateway", "Connection refused"];
+/** O que derruba: uma arma, a granada ou a queda do mapa. */
+export type Tech = ClassId | "fork" | "fall";
 /** Erros típicos da tecnologia que derrubou. */
-export const ERRORS: Record<ClassId | "fork", string[]> = {
+export const ERRORS: Record<Tech, string[]> = {
+  fall: ["Region unavailable", "503 Service Unavailable", "SkuNotAvailable"],
   fork: ["fork: Resource temporarily unavailable", "pids.max exceeded", ":(){ :|:& };:"],
   go: ["nil pointer dereference", "all goroutines are asleep", "context deadline exceeded"],
   rust: ["panicked at unwrap()", "borrow of moved value", "index out of bounds"],
@@ -21,11 +24,11 @@ export const LOOP = 3;
 /** Embaralha: posições vizinhas dão erros diferentes. */
 const mix = (n: number) => { n = Math.imul(n ^ (n >>> 16), 0x45d9f3b); n = Math.imul(n ^ (n >>> 16), 0x45d9f3b); return (n ^ (n >>> 16)) >>> 0; };
 /** O evento é a semente, então todos na partida leem o mesmo erro. */
-export function errorOf(o: { id: number; by: number; x: number; z: number; tech?: ClassId | "fork"; head?: boolean; falls: number }): string {
+export function errorOf(o: { id: number; by: number; x: number; z: number; tech?: Tech; head?: boolean; falls: number }): string {
   if (o.falls >= LOOP) return "CrashLoopBackOff";
   if (o.head) return "Kernel panic";
   const list = [...(o.tech ? ERRORS[o.tech] : []), ...COMMON], seed = mix(Math.round(o.x * 100) * 31 + Math.round(o.z * 100) * 17 + o.id * 7 + o.by * 13);
-  // Dois terços das vezes, o erro é da tecnologia.
-  const own = o.tech && seed % 3 ? ERRORS[o.tech].length : list.length;
+  // Dois terços das vezes, o erro é da tecnologia; na queda do mapa, sempre.
+  const own = o.tech && (o.tech === "fall" || seed % 3) ? ERRORS[o.tech].length : list.length;
   return list[Math.floor(seed / 3) % own];
 }

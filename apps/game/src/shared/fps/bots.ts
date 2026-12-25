@@ -18,7 +18,7 @@ export class FpsNav {
     for (let z = -hd; z < hd; z++) for (let x = -hw; x < hw; x++) {
       const cx = x + 0.5, cz = z + 0.5, list: number[] = [];
       const tops = new Set([0, ...map.solids.filter((s) => cx > s.x0 && cx < s.x1 && cz > s.z0 && cz < s.z1).map((s) => s.y1)]);
-      for (const y of tops) if (y < 6 && !stuck(map, { x: cx, y, z: cz })) { list.push(this.nodes.length); this.nodes.push({ x: cx, y, z: cz }); }
+      for (const y of tops) if ((map.abyss ? y > map.abyss : y < 6) && !stuck(map, { x: cx, y, z: cz })) { list.push(this.nodes.length); this.nodes.push({ x: cx, y, z: cz }); }
       this.cells.set(this.key(x, z), list);
     }
     this.nodes.forEach((n, i) => {
@@ -38,7 +38,7 @@ export class FpsNav {
         const j = flat(dx, dz);
         if (j !== undefined && flat(dx, 0) !== undefined && flat(0, dz) !== undefined) out.push({ to: j, cost: 1.414, jump: false });
       }
-      if (n.y === 0) for (const p of map.pads) if (Math.hypot(p.x - n.x, p.z - n.z) < 0.8) out.push({ to: this.near({ x: p.to[0], y: p.to[1], z: p.to[2] }), cost: 5, jump: false });
+      for (const p of map.pads) if (Math.abs(n.y - (p.y ?? 0)) < 0.1 && Math.hypot(p.x - n.x, p.z - n.z) < 0.8) out.push({ to: this.near({ x: p.to[0], y: p.to[1], z: p.to[2] }), cost: 5, jump: false });
       this.edges.push(out);
     });
   }
@@ -107,6 +107,9 @@ const choose = (me: FpsPlayer, d: number) => {
   return WEAPON_IDS.indexOf(PICK[at < 0 ? 1 : at].find((w) => ammoOf(me, WEAPON_IDS.indexOf(w)) > 0)!);
 };
 
+/** Há onde pisar, ou parede, neste ponto? Só importa em mapas sem chão. */
+const floor = (m: FpsMap, me: Pt, x: number, z: number) => m.solids.some((s) => x > s.x0 - 0.2 && x < s.x1 + 0.2 && z > s.z0 - 0.2 && z < s.z1 + 0.2 && s.y0 <= me.y + 0.6 && s.y1 > m.abyss!);
+
 /** Inclinação que faz a granada cair no ponto, ou nulo se está perto ou longe demais. */
 function lob(me: Pt, to: Pt): number | null {
   const d = Math.hypot(to.x - me.x, to.z - me.z), drop = to.y - me.y - FPS.eye;
@@ -164,6 +167,7 @@ export class FpsBot {
       else { dirX = dx / (d || 1); dirZ = dz / (d || 1); i.jump = next.jump && next.p.y > me.y + 0.3; }
     }
 
+    const ahead = { x: dirX, z: dirZ };
     let wantYaw = next ? Math.atan2(dirZ, dirX) : this.yaw, wantPitch = 0;
     if (foe) {
       this.seenFor += DT;
@@ -187,6 +191,19 @@ export class FpsBot {
       if (this.level === "senior" && me.calmT < 0.3 && this.rand() < 0.03) i.dash = true;
       i.weapon = choose(me, d);
     } else i.weapon = this.lostFor < 4 && ammoOf(me, me.weapon) > 0 ? me.weapon : choose(me, 10);
+    // Mapa sem chão: antes de pisar fora, volta à rota ou ao piso mais próximo.
+    // No ar, só pensa em onde vai cair.
+    if (s.map.abyss && !me.ground && next) { const l = Math.hypot(ahead.x, ahead.z) || 1; [dirX, dirZ] = [ahead.x / l, ahead.z / l]; }
+    if (s.map.abyss && me.ground) {
+      const step = (x: number, z: number) => { const l = Math.hypot(x, z) || 1; return floor(s.map, me, me.x + me.vx * 0.12 + (x / l) * 0.6, me.z + me.vz * 0.12 + (z / l) * 0.6); };
+      if (!step(dirX, dirZ)) {
+        const home = navOf(s.map).nodes[navOf(s.map).near(me)];
+        [dirX, dirZ] = next && step(ahead.x, ahead.z) ? [ahead.x, ahead.z] : home ? [home.x - me.x, home.z - me.z] : [0, 0];
+        this.side = -this.side;
+      }
+      const l = Math.hypot(dirX, dirZ) || 1;
+      if (i.dash && [1.5, 3, 4.5, 5.5].some((d) => !floor(s.map, me, me.x + (dirX / l) * d, me.z + (dirZ / l) * d))) i.dash = false;
+    }
     const k = 1 - Math.exp(-L.turn * DT);
     this.yaw += angleDiff(wantYaw, this.yaw) * k;
     this.pitch += (wantPitch - this.pitch) * k;

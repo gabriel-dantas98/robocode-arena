@@ -1,9 +1,9 @@
 /** HUD da partida. Criado uma vez; só toca no DOM quando um valor muda. */
-import { CLASSES, LEVEL_XP, MAPS, MAX_LEVEL, PICKUPS, RULES, TEAMS, maxAmmo, maxHp, versionName, type ClassId, type MapId, type ModeId } from "../../shared/content";
+import { CLASSES, LEVEL_XP, MAPS, MAX_LEVEL, PICKUPS, RULES, TEAMS, maxAmmo, maxHp, versionName, type MapId, type ModeId } from "../../shared/content";
 import { FLAG, type PublicMember, type ScoreRow } from "../../shared/protocol";
 import { inCloud, type Body } from "../../shared/sim";
 import type { ViewTank } from "../render/arena";
-import { errorOf } from "../../shared/errors";
+import { errorOf, type Tech } from "../../shared/errors";
 import { el } from "./dom";
 
 export type HudFrame = {
@@ -221,7 +221,7 @@ export class Hud {
 
   private streak = 0;
   /** Devolve se a queda fechou um marco de sequência do próprio jogador. */
-  kill(e: { id: number; by: number; as: number[]; x: number; z: number; head?: boolean }, me: number, tech: ClassId | "fork" | undefined = this.people.get(e.by)?.cls): boolean {
+  kill(e: { id: number; by: number; as: number[]; x: number; z: number; head?: boolean }, me: number, tech: Tech | undefined = this.people.get(e.by)?.cls): boolean {
     const { id, by } = e, who = (n: number) => this.people.get(n)?.name ?? "?";
     const name = (n: number) => {
       const p = this.people.get(n);
@@ -230,7 +230,7 @@ export class Hud {
     const alone = !this.people.has(by) || by === id, falls = (this.falls.get(id) ?? 0) + 1;
     this.falls.set(id, falls);
     if (!alone) this.falls.set(by, 0);
-    const error = errorOf({ ...e, tech: alone ? undefined : tech, falls }), tag = el("code", {}, error);
+    const error = errorOf({ ...e, tech: alone && tech !== "fall" ? undefined : tech, falls }), tag = el("code", {}, error);
     const li = alone ? el("li", {}, name(id), " caiu ", tag) : el("li", { cls: by === me ? "mine" : id === me ? "lost" : "" }, name(by), " derrubou ", name(id), " ", tag);
     this.feed.prepend(li);
     while (this.feed.children.length > 5) this.feed.lastElementChild!.remove();

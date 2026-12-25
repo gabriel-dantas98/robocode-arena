@@ -33,7 +33,7 @@ export type FpsPlayer = FpsBody & {
 export type FpsEvent =
   | { k: "shot"; id: number; n: number; w: number; x: number; y: number; z: number; yaw: number; pitch: number }
   | { k: "hit"; id: number; by: number; d: number; head: boolean; x: number; y: number; z: number }
-  | { k: "kill"; id: number; by: number; as: number[]; /** Arma; -1 é a granada. */ w: number; head: boolean; x: number; y: number; z: number }
+  | { k: "kill"; id: number; by: number; as: number[]; /** Arma; -1 é a granada e -2, a queda do mapa. */ w: number; head: boolean; x: number; y: number; z: number }
   /** Granada lançada, com a velocidade: cada navegador refaz o voo. */
   | ({ k: "nade"; id: number; n: number } & Flight)
   | { k: "boom"; id: number; n: number; x: number; y: number; z: number }
@@ -176,7 +176,7 @@ export function control(m: FpsMap, b: FpsBody, i: FpsInput): FpsActs {
     b.vz += (wz * v - b.vz) * k;
   }
   if (i.jump && b.ground) { b.vy = FPS.jump; b.ground = false; acts.jump = true; }
-  if (b.ground) for (const p of m.pads) if (b.y < 0.1 && Math.hypot(p.x - b.x, p.z - b.z) < 0.9) { b.vy = FPS.padSpeed; b.ground = false; acts.pad = true; }
+  if (b.ground) for (const p of m.pads) if (Math.abs(b.y - (p.y ?? 0)) < 0.1 && Math.hypot(p.x - b.x, p.z - b.z) < 0.9) { b.vy = FPS.padSpeed; b.ground = false; acts.pad = true; }
 
   walk(m, b, b.vx * DT, b.vz * DT);
   if (b.dashT <= 0) b.vy -= FPS.gravity * DT;
@@ -324,19 +324,28 @@ function harm(s: FpsState, t: FpsPlayer, amount: number, by: FpsPlayer, h: { hea
   s.events.push({ k: "hit", id: t.id, by: by.id, d: Math.round(amount), head: h.head, x: h.x, y: h.y, z: h.z });
   t.hurtBy = t.hurtBy.filter((x) => x.id !== by.id);
   t.hurtBy.push({ id: by.id, tick: s.tick });
-  if (t.hp > 0) return;
+  if (t.hp <= 0) down(s, t, by, w, h.head);
+}
+/** Tira o jogador da partida até renascer. Sem autor, ninguém pontua. */
+function down(s: FpsState, t: FpsPlayer, by: FpsPlayer | null, w: number, head = false) {
   Object.assign(t, { hp: 0, alive: false, vx: 0, vy: 0, vz: 0, respawnT: FPS.respawn, streak: 0 });
   t.deaths++;
   const since = s.tick - FPS.assistWindow / DT;
-  const as = t.hurtBy.filter((x) => x.id !== by.id && x.tick >= since && s.players.some((p) => p.id === x.id)).map((x) => x.id);
-  s.events.push({ k: "kill", id: t.id, by: by.id, as, w, head: h.head, x: t.x, y: t.y, z: t.z });
+  const as = t.hurtBy.filter((x) => by && x.id !== by.id && x.tick >= since && s.players.some((p) => p.id === x.id)).map((x) => x.id);
+  s.events.push({ k: "kill", id: t.id, by: by?.id ?? t.id, as, w, head, x: t.x, y: t.y, z: t.z });
   for (const p of s.players) if (as.includes(p.id)) { p.assists++; gain(s, p, FPS.xpAssist, "patch"); }
+  if (!by) return;
   if (!s.guns) by.nades = Math.min(NADE.max, by.nades + 1);
   by.kills++; by.score++; by.streak++;
   by.bestStreak = Math.max(by.bestStreak, by.streak);
   gain(s, by, FPS.xpKill, "minor");
   const lock = s.guns ? lockOf(by.score) : 0;
   if (lock !== by.lock) { by.lock = lock; s.events.push({ k: "gun", id: by.id, w: lock - 1 }); }
+}
+/** Caiu do mapa: a eliminação é de quem acertou por último, se foi há pouco. */
+function fall(s: FpsState, t: FpsPlayer) {
+  const last = t.hurtBy.at(-1), by = last && last.tick >= s.tick - FPS.assistWindow / DT ? s.players.find((p) => p.id === last.id) : undefined;
+  down(s, t, by ?? null, -2);
 }
 function burst(s: FpsState, o: FpsState["nades"][number]) {
   const at = { x: o.x, y: o.y + 0.15, z: o.z }, by = s.players.find((p) => p.id === o.id);
@@ -428,6 +437,7 @@ export function stepFps(s: FpsState, inputs: Map<number, FpsInput | FpsInput[]>)
       if (acts.nade) { const o = { id: p.id, n: p.nadeN, ...launch(p) }; s.nades.push({ ...o, t: NADE.fuse }); s.events.push({ k: "nade", ...o }); }
       if (acts.shot) shoot(s, p, i.view);
     }
+    if (s.map.abyss && p.y < s.map.abyss) { fall(s, p); continue; }
     p.calmT += DT;
     if (p.calmT > FPS.calm) p.hp = Math.min(fpsMaxHp(p.level), p.hp + FPS.regen * DT);
     collect(s, p);

@@ -11,7 +11,7 @@ const put = (p: FpsPlayer, x: number, y: number, z: number, yaw = 0) => Object.a
 for (const map of Object.values(FPS_MAPS)) {
 test(`${map.id}: nascer, power-ups e bases ficam livres e todos se alcançam`, () => {
   const nav = navOf(map);
-  const points = [...map.spawns.map(([x, y, z]) => ({ x, y, z })), ...map.pickups, ...map.pads.map((p) => ({ x: p.x, y: 0, z: p.z }))];
+  const points = [...map.spawns.map(([x, y, z]) => ({ x, y, z })), ...map.pickups, ...map.pads.map((p) => ({ x: p.x, y: p.y ?? 0, z: p.z }))];
   for (const p of points) expect([p, stuck(map, p)]).toEqual([p, false]);
   for (const a of points) for (const b of points) if (a !== b && nav.near(a) !== nav.near(b)) expect([a, b, nav.path(a, b).length > 0]).toEqual([a, b, true]);
 });
@@ -25,7 +25,9 @@ test(`${map.id}: andar sem parar nunca atravessa nem prende em parede`, () => {
     control(map, p, { ...idleFps(yaw), mf: 1, jump: k % 70 < 3, dash: k % 150 === 0 });
     moved += Math.hypot(p.x - x, p.z - z);
     if (stuck(map, p)) throw new Error(`preso em ${p.x} ${p.y} ${p.z} tick ${k}`);
-    expect(p.y).toBeLessThan(9);
+    expect(p.y).toBeLessThan(map.abyss ? 13 : 9);
+    // Sem chão, quem cai recomeça de um ponto de partida.
+    if (map.abyss && p.y < map.abyss) { const [sx, sy, sz] = map.spawns[k % map.spawns.length]; Object.assign(p, { x: sx, y: sy, z: sz, vy: 0 }); }
   }
   expect(moved).toBeGreaterThan(400);
 });
@@ -38,7 +40,7 @@ test("escada sobe andando e o impulso leva ao andar de cima, em todos os mapas",
   for (let k = 0; k < 70; k++) control(CLUSTER, p, { ...idleFps(Math.PI), mf: 1 });
   expect(p.y).toBeCloseTo(3, 1);
   for (const map of Object.values(FPS_MAPS)) for (const pad of map.pads) {
-    put(p, pad.x, 0, pad.z);
+    put(p, pad.x, pad.y ?? 0, pad.z);
     const yaw = Math.atan2(pad.to[2] - pad.z, pad.to[0] - pad.x);
     for (let k = 0; k < 90; k++) {
       const left = (pad.to[0] - p.x) * Math.cos(yaw) + (pad.to[2] - p.z) * Math.sin(yaw), v = p.vx * Math.cos(yaw) + p.vz * Math.sin(yaw);

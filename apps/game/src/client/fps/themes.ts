@@ -38,6 +38,9 @@ const smile = (g: G, x: number, y: number, w: number, color: string) => {
   g.beginPath(); g.moveTo(x + w * 0.52, y - w * 0.06); g.lineTo(x + w * 0.27, y - w * 0.04); g.lineTo(x + w * 0.47, y + w * 0.19); g.fill();
 };
 
+/** As quatro cores da janela da Microsoft. */
+const PANES = ["#f25022", "#7fba00", "#00a4ef", "#ffb900"];
+
 export const FPS_THEMES: Record<FpsMapId, FpsTheme> = {
   cluster: {
     tex: {
@@ -183,5 +186,46 @@ export const FPS_THEMES: Record<FpsMapId, FpsTheme> = {
     sky: ["#20262b", "#2a3137", "#3a4248", "#20262b"], far() {},
     trim: "#ffd43b", label: "#5a2a20", ground: "#20262b",
     fog: ["#aeb8b4", 26, 120], hemi: ["#f4fbff", "#a8a690", 2.7], sun: ["#eaf6ff", 1.5, -6, 34, 5],
+  },
+  // Manhã acima das nuvens: ilhas claras, caixas nas cores da janela.
+  azure: {
+    tex: {
+      wall: tile(256, (g) => {
+        panel(g, 256, "#1f5f96", "#134268");
+        g.fillStyle = "#2a75b5"; g.fillRect(8, 8, 240, 240);
+        // Lâminas do portal.
+        g.fillStyle = "#1b5487"; for (let i = 0; i < 3; i++) g.fillRect(20 + i * 76, 150, 64, 84);
+        g.fillStyle = "#8fd4ff"; for (let i = 0; i < 3; i++) { g.fillRect(28 + i * 76, 160, 34, 6); g.fillRect(28 + i * 76, 174, 46, 4); g.fillRect(28 + i * 76, 184, 40, 4); }
+      }),
+      deck: tile(256, (g) => {
+        panel(g, 256, "#8fa3b8", "#5f758c");
+        g.fillStyle = "#9db0c3"; g.fillRect(8, 8, 116, 116); g.fillRect(132, 132, 116, 116);
+        g.fillStyle = "#728aa2"; for (const [x, y] of [[16, 16], [232, 16], [16, 232], [232, 232]]) g.fillRect(x, y, 8, 8);
+      }),
+      step: tile(256, (g) => { panel(g, 256, "#b9c7d4", "#7f93a7"); g.fillStyle = "#ffb900"; for (let i = 0; i < 4; i++) g.fillRect(0, i * 64, 256, 10); }),
+      rack: rack(31, "#17324d", "#24507a"),
+      pod: tile(256, (g) => {
+        panel(g, 256, "#26323d", "#141c23");
+        PANES.forEach((c, i) => { g.fillStyle = c; g.fillRect(18 + (i % 2) * 114, 18 + (i >> 1) * 114, 106, 106); });
+      }),
+      rail: tile(64, (g) => { panel(g, 64, "#7c93a6", "#566b7d"); g.fillStyle = "#ffb900"; g.fillRect(0, 0, 64, 9); }),
+      core: tile(512, (g) => {
+        // A tela azul.
+        g.fillStyle = "#0078d7"; g.fillRect(0, 0, 512, 512);
+        word(g, ":(", 120, 130, 130, "#ffffff");
+        g.textAlign = "left"; g.font = font(34); for (const [i, t] of ["Sua região encontrou", "um problema e precisa", "ser reiniciada."].entries()) g.fillText(t, 50, 256 + i * 44);
+        g.font = font(26); g.fillText("0% concluído", 50, 420);
+      }),
+      roof: tile(64, (g) => panel(g, 64, "#7c93a6", "#566b7d")),
+    },
+    // O mar de nuvens, visto de cima.
+    floor(g, r) {
+      g.fillStyle = "#8cc4f2"; g.fillRect(0, 0, 1024, 1024);
+      for (let i = 0; i < 90; i++) { const x = r() * 1024, y = r() * 1024, w = 50 + r() * 90; for (const dx of [-1024, 0, 1024]) for (const dz of [-1024, 0, 1024]) { g.fillStyle = i % 3 ? "rgba(214,236,255,.4)" : "rgba(92,164,226,.4)"; g.beginPath(); g.ellipse(x + dx, y + dz, w, w * 0.7, 0, 0, 7); g.fill(); } }
+    },
+    sky: ["#0a62c9", "#4fb0f5", "#e9f6ff", "#b9dcf8"],
+    far(g, r) { for (let i = 0; i < 26; i++) { const x = r() * 1024, y = 205 + r() * 50, w = 30 + r() * 60; for (const dx of [-1024, 0, 1024]) { g.fillStyle = "rgba(255,255,255,.5)"; g.beginPath(); g.ellipse(x + dx, y, w, w * 0.2, 0, 0, 7); g.fill(); } } },
+    trim: "#ffb900", label: "#ffffff", ground: "#8cc4f2",
+    fog: ["#cfe7fb", 50, 150], hemi: ["#f2f9ff", "#a9c4dd", 2.1], sun: ["#fff3da", 2.9, 20, 34, 14],
   },
 };

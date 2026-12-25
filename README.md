@@ -19,8 +19,8 @@
 |---|---|
 | ![FPS no cluster Kubernetes](docs/assets/fps-cluster.jpg) | ![FPS na AWS](docs/assets/fps-aws.jpg) |
 | **FPS**, no cluster em que os pods caem e sobem | **AWS us-east-1**, aberta e vertical |
-| ![FPS no on-premise](docs/assets/fps-onprem.jpg) | ![Batalha de tanques](docs/assets/tanques.jpg) |
-| **On-premise**, só corredor de rack | **Tanques**, solo ou em times |
+| ![FPS na Azure](docs/assets/fps-azure.jpg) | ![Batalha de tanques](docs/assets/tanques.jpg) |
+| **Azure**, ilhas no céu: não caia | **Tanques**, solo ou em times |
 
 | Modo | Pessoas | Como vence |
 |---|---|---|
@@ -80,8 +80,11 @@ Go e Terraform vêm com o robô; as outras ficam no mapa. Os números estão em 
 | Cluster Kubernetes | Vivo: 20 pods mudam de lugar durante a partida, e um node pode ficar `NotReady` |
 | AWS us-east-1 | Aberto, com ilhas em três alturas e pontes estreitas; bom para tiro de longe |
 | On-premise | Fechado, com teto, corredores de racks e uma passarela; bom para briga de perto |
+| Azure | Ilhas no céu, ligadas por pontes e trampolins. Não há chão: caiu, está fora |
 
 No cluster, a cada 8 s alguns pods caem e outros sobem em lugares vagos, sempre com 3 s de aviso: vermelho vai cair, amarelo vai subir. Quem estiver no lugar de um pod novo sobe com ele. De cinco em cinco trocas, um node sai do ar, perde todos os pods e volta duas trocas depois. As regras ficam em `src/shared/fps/pods.ts`.
+
+Na Azure, a queda conta para quem acertou você nos 6 s anteriores. Se ninguém acertou, ninguém pontua. O mapa define a altura mortal em `abyss`.
 
 O jogo rápido sorteia o mapa, e a sala deixa escolher. As plantas ficam em `src/shared/fps/maps.ts` (a do cluster, em `content.ts`) e a aparência em `src/client/fps/themes.ts`.
 

@@ -1,5 +1,5 @@
 /** Cenário em 3D do cluster: cada caixa da simulação vira um bloco com textura em metros. */
-import { AdditiveBlending, BackSide, BoxGeometry, BufferAttribute, CylinderGeometry, DoubleSide, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, RepeatWrapping, RingGeometry, SphereGeometry, type BufferGeometry, type Texture } from "three";
+import { AdditiveBlending, BackSide, BoxGeometry, BufferAttribute, CylinderGeometry, DoubleSide, Group, IcosahedronGeometry, NormalBlending, Mesh, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, RepeatWrapping, RingGeometry, SphereGeometry, type BufferGeometry, type Texture } from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { WEAPONS, type FpsMap, type Solid } from "../../shared/fps/content";
 import { ENDING, nodeAt, PENDING, startPods, UP, VAGO } from "../../shared/fps/pods";
@@ -57,9 +57,12 @@ export class FpsWorld {
     const theme = FPS_THEMES[map.id], floor = canvas(1024, 1024, (c) => theme.floor(c, seeded(5)));
     floor.wrapS = floor.wrapT = RepeatWrapping;
     floor.repeat.set((hw * 2) / 16, (hd * 2) / 16);
+    if (map.abyss) this.clouds(floor, map);
+    else {
     const ground = new Mesh(corners(new PlaneGeometry(hw * 2, hd * 2, hw * 2, hd * 2).rotateX(-Math.PI / 2), map), new MeshStandardMaterial({ vertexColors: true, map: floor, ...bright }));
     ground.receiveShadow = true;
     g.add(ground);
+    }
 
     for (const mat of Object.keys(TILE) as Solid["mat"][]) {
       const list = map.solids.filter((s) => s.mat === mat);
@@ -126,11 +129,11 @@ export class FpsWorld {
     }
     for (const p of map.pads) {
       const base = new Mesh(new CylinderGeometry(0.95, 1.05, 0.08, 14), new MeshStandardMaterial({ color: "#1c2740", roughness: 0.5, metalness: 0.5 }));
-      base.position.set(p.x, 0.04, p.z);
-      const beam = new Mesh(new CylinderGeometry(0.8, 0.8, 2.6, 14, 1, true), new MeshBasicMaterial({ color: "#7dff8a", transparent: true, opacity: 0.16, blending: AdditiveBlending, side: DoubleSide, depthWrite: false }));
-      beam.position.set(p.x, 1.38, p.z);
+      base.position.set(p.x, (p.y ?? 0) + 0.04, p.z);
+      const beam = new Mesh(new CylinderGeometry(0.8, 0.8, 2.6, 14, 1, true), new MeshBasicMaterial({ color: "#7dff8a", transparent: true, opacity: map.abyss ? 0.32 : 0.16, blending: map.abyss ? NormalBlending : AdditiveBlending, side: DoubleSide, depthWrite: false }));
+      beam.position.set(p.x, (p.y ?? 0) + 1.38, p.z);
       const disc = new Mesh(new RingGeometry(0.42, 0.8, 14).rotateX(-Math.PI / 2), new MeshBasicMaterial({ color: "#7dff8a" }));
-      disc.position.set(p.x, 0.1, p.z);
+      disc.position.set(p.x, (p.y ?? 0) + 0.1, p.z);
       this.pads.push(disc);
       g.add(base, beam, disc);
     }
@@ -148,6 +151,25 @@ export class FpsWorld {
       g.add(root, ring);
       this.guns.push({ root, gun, ring });
     }
+  }
+  /** Mapa sem chão: um mar de nuvens embaixo e a rocha que sustenta cada ilha. */
+  private clouds(tex: Texture, map: FpsMap) {
+    const r = seeded(17), top = map.abyss! + 0.5, puffs: BufferGeometry[] = [], rocks: BufferGeometry[] = [];
+    tex.repeat.set(9, 9);
+    this.group.add(new Mesh(new PlaneGeometry(260, 260).rotateX(-Math.PI / 2).translate(0, top, 0), new MeshBasicMaterial({ map: tex })));
+    for (let i = 0; i < 170; i++) {
+      const a = r() * Math.PI * 2, far = 6 + Math.sqrt(r()) * 85, x = Math.cos(a) * far, z = Math.sin(a) * far, size = 1.2 + r() * 1.6 + Math.max(0, far - 42) * 0.09;
+      // Perto das ilhas, as nuvens ficam abaixo do piso.
+      const y = far < 44 ? Math.min(top - size * 0.35, 3 - size * 0.62) : top;
+      puffs.push(new IcosahedronGeometry(size, 1).scale(1.7, 0.62, 1.3).translate(x, y, z));
+    }
+    this.group.add(new Mesh(mergeGeometries(puffs), new MeshStandardMaterial({ color: "#ffffff", roughness: 1, flatShading: true, emissive: "#cfe8ff", emissiveIntensity: 0.55 })));
+    for (const s of map.solids) {
+      const w = s.x1 - s.x0, d = s.z1 - s.z0;
+      if (s.mat !== "deck" || w * d < 25 || s.y0 >= 4 && s.y0 < 5) continue;
+      rocks.push(new CylinderGeometry(Math.SQRT1_2, 0.42, s.y0 - 0.5, 4, 1).rotateY(Math.PI / 4).scale(w * 0.97, 1, d * 0.97).translate((s.x0 + s.x1) / 2, (s.y0 + 0.5) / 2, (s.z0 + s.z1) / 2));
+    }
+    this.group.add(new Mesh(mergeGeometries(rocks), new MeshStandardMaterial({ color: "#6f879c", roughness: 1, flatShading: true })));
   }
   /** Aplica o estado dos pods; devolve o que caiu e o que subiu. */
   setPods(d: string): { x: number; y: number; z: number; up: boolean }[] {
