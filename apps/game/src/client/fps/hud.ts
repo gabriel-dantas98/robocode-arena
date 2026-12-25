@@ -7,7 +7,7 @@ export type Tag = { id: number; name: string; version: string; hp: number; level
 export class FpsHud {
   private cache = new Map<string, unknown>();
   private cross = el("div", { cls: "cross" }, el("i"), el("i"), el("i"), el("i"), el("u"), el("s"), el("b"));
-  private slots = WEAPON_IDS.map((id, i) => el("div", { cls: "slot", "data-weapon": id, style: `--c:${WEAPONS[id].accent}` }, el("kbd", {}, i + 1), el("span", {}, WEAPONS[id].name), el("b")));
+  private slots = WEAPON_IDS.map((id, i) => el("div", { cls: "slot", "data-weapon": id, style: `--c:${WEAPONS[id].accent}` }, el("kbd", {}, i + 1), el("span", {}, WEAPONS[id].name, el("small", {}, WEAPONS[id].tech)), el("b")));
   private nade = el("div", { cls: "slot nade", style: `--c:${NADE.accent}` }, el("kbd", {}, "G"), el("span", {}, "Fork bomb"), el("b"));
   /** Gun Game: a sequência de armas, com um marcador por eliminação. */
   private rungs = LADDER.map((id) => el("div", { cls: "rung", "data-weapon": id, style: `--c:${WEAPONS[id].accent}` }, el("span", {}, WEAPONS[id].name), el("div", { cls: "pips" }, Array.from({ length: RUNG }, () => el("i")))));
