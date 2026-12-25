@@ -78,6 +78,7 @@ const state = {
   pendingTick: null,
   cancelIntro: null,
   playerRoster: [],
+  uploading: false,
   homeSpin: 0,
   homeRaf: 0,
 };
@@ -254,41 +255,17 @@ function wireChassisPicker(root, onPick) {
   });
 }
 
-function renderRoom() {
-  const room = state.room;
-  state.ownerToken = getOwnerToken(state.code);
-  const isOwner = !!state.ownerToken;
-  const me = room?.players?.find((p) => p.id === state.playerId);
-  const link = `${location.origin}/r/${state.code}`;
-  const myChassis = me?.chassis || state.chassis;
-  const myColor = me?.color || state.color;
-  const showArena =
-    room?.status === "running" ||
-    room?.status === "ended" ||
-    room?.status === "starting";
-
+/**
+ * Builds the room page once per room. The join and player panels hold what the user is
+ * typing or has selected (a file input cannot be refilled by script), so they stay in
+ * the DOM; renderRoom() only redraws #roomHead and #roomTail and syncs the panels.
+ */
+function mountRoom() {
   app.innerHTML = `
-    <div class="layout">
-      <div class="panel">
-        <div class="row" style="justify-content:space-between">
-          <div>
-            <p class="kicker">Sala</p>
-            <h1 class="brand" style="font-size:1.8rem">${state.code || "…"}</h1>
-            <p class="muted">Status: <strong class="mono">${room?.status || "carregando"}</strong></p>
-          </div>
-          <div class="row">
-            <button class="ghost" id="homeRoom">Home</button>
-            <button class="ghost" id="copy">Copiar link</button>
-            ${isOwner ? `<button id="play" ${room?.canPlay ? "" : "disabled"}>Jogar</button>` : ""}
-            ${isOwner && room?.status === "ended" ? `<button class="ghost" id="reset">Nova rodada</button>` : ""}
-          </div>
-        </div>
-        <p class="muted" style="margin:0.5rem 0 0">Link: <code>${link}</code></p>
-        ${room?.error ? `<p class="error">${escapeHtml(room.error)}</p>` : ""}
-        <p id="actionError" class="error" hidden></p>
-      </div>
+    <div class="layout" id="roomRoot" data-code="${escapeAttr(state.code || "")}">
+      <div id="roomHead" style="display:contents"></div>
 
-      <div class="panel" id="joinPanel" style="${me ? "display:none" : ""}">
+      <div class="panel" id="joinPanel" style="display:none">
         <h2>Entrar na sala</h2>
         <div class="row">
           <label class="field">
@@ -308,22 +285,22 @@ function renderRoom() {
         </div>
       </div>
 
-      <div class="panel" id="playerPanel" style="${me ? "" : "display:none"}">
+      <div class="panel" id="playerPanel" style="display:none">
         <h2>Seu tank</h2>
         <div class="row">
           <label class="field">
             <span>Nick</span>
-            <input id="nickEdit" type="text" maxlength="24" value="${escapeAttr(me?.nick || state.nick)}" aria-label="Nick" />
+            <input id="nickEdit" type="text" maxlength="24" aria-label="Nick" />
           </label>
           <label class="field">
             <span>Cor</span>
-            <input id="colorEdit" type="color" value="${myColor}" aria-label="Cor do tank" />
+            <input id="colorEdit" type="color" aria-label="Cor do tank" />
           </label>
           <button class="ghost" id="saveMeta">Salvar</button>
         </div>
         <p id="metaHint" class="muted" style="margin:0.35rem 0 0"></p>
         <p class="muted" style="margin:0.85rem 0 0.25rem">Chassis</p>
-        ${chassisPickerHtml(myChassis, myColor, "edit")}
+        ${chassisPickerHtml(state.chassis, state.color, "edit")}
         <ol class="upload-steps muted">
           <li>Baixe o exemplo ou monte o zip do seu bot</li>
           <li>Envie o .zip</li>
@@ -332,16 +309,120 @@ function renderRoom() {
         <div class="row" style="margin-top:0.85rem">
           <input id="zip" type="file" accept=".zip,application/zip" aria-label="Arquivo zip do bot" />
           <button class="ghost" id="upload">Enviar zip</button>
-          <button id="ready" ${me?.botPath ? "" : "disabled"}>${me?.ready ? "Cancelar pronto" : "Pronto"}</button>
+          <button id="ready" disabled>Pronto</button>
         </div>
-        <p class="muted" id="uploadHint">${
-          me?.botName
-            ? `Bot: ${escapeHtml(me.botName)}${me.lang ? ` · ${escapeHtml(me.lang)}` : ""}`
-            : 'Envie um .zip com a pasta <code>BotName</code> contendo <code>BotName.json</code> e o fonte (.ts/.java/.py/.cs).'
-        }</p>
+        <p class="muted" id="uploadHint"></p>
         <p class="muted"><a href="/api/samples/ArenaBot.zip">Baixar exemplo ArenaBot.zip</a> · ou <a href="/lab">abra o Lab</a></p>
       </div>
 
+      <div id="roomTail" style="display:contents"></div>
+    </div>`;
+
+  paintChassisCards(document.getElementById("joinChassisGrid"), state.color);
+  wireChassisPicker(document.getElementById("joinChassisGrid"), (id) => {
+    state.chassis = id;
+    localStorage.setItem("arena.chassis", id);
+    paintChassisCards(document.getElementById("joinChassisGrid"), state.color);
+  });
+  wireChassisPicker(document.getElementById("editChassisGrid"), (id) => {
+    state.chassis = id;
+    localStorage.setItem("arena.chassis", id);
+    saveMeta();
+  });
+
+  document.getElementById("color")?.addEventListener("input", (e) => {
+    state.color = e.target.value;
+    paintChassisCards(document.getElementById("joinChassisGrid"), state.color);
+  });
+  document.getElementById("colorEdit")?.addEventListener("input", (e) => {
+    paintChassisCards(document.getElementById("editChassisGrid"), e.target.value);
+  });
+
+  document.getElementById("join")?.addEventListener("click", joinRoom);
+  document.getElementById("saveMeta")?.addEventListener("click", saveMeta);
+  document.getElementById("upload")?.addEventListener("click", uploadZip);
+  document.getElementById("ready")?.addEventListener("click", toggleReady);
+
+  const nickInput = document.getElementById("nick");
+  const joinBtn = document.getElementById("join");
+  const syncJoinEnabled = () => {
+    if (!joinBtn || !nickInput) return;
+    joinBtn.disabled = nickInput.value.trim().length < 1;
+  };
+  nickInput?.addEventListener("input", syncJoinEnabled);
+  syncJoinEnabled();
+}
+
+/** Shows the server value unless the user has an unsaved edit in the field. */
+function syncField(el, value) {
+  const { synced } = el.dataset;
+  if (synced === undefined || el.value === synced) el.value = value;
+  el.dataset.synced = value;
+}
+
+function syncPlayerPanel(me) {
+  document.getElementById("joinPanel").style.display = me ? "none" : "";
+  document.getElementById("playerPanel").style.display = me ? "" : "none";
+  if (!me) return;
+
+  syncField(document.getElementById("nickEdit"), me.nick);
+  const colorEl = document.getElementById("colorEdit");
+  // color inputs report lowercase values
+  syncField(colorEl, me.color.toLowerCase());
+  const grid = document.getElementById("editChassisGrid");
+  if (grid.dataset.synced !== me.chassis) {
+    grid.dataset.synced = me.chassis;
+    grid.querySelectorAll(".chassis-card").forEach((b) => {
+      b.classList.toggle("is-on", b.dataset.chassis === me.chassis);
+    });
+  }
+  paintChassisCards(grid, colorEl.value);
+
+  const readyBtn = document.getElementById("ready");
+  readyBtn.disabled = state.uploading || !me.botPath;
+  readyBtn.textContent = me.ready ? "Cancelar pronto" : "Pronto";
+  document.getElementById("uploadHint").innerHTML = state.uploading
+    ? "enviando…"
+    : me.botName
+      ? `Bot: ${escapeHtml(me.botName)}${me.lang ? ` · ${escapeHtml(me.lang)}` : ""}`
+      : "Envie um .zip com a pasta <code>BotName</code> contendo <code>BotName.json</code> e o fonte (.ts/.java/.py/.cs).";
+}
+
+function renderRoom() {
+  const room = state.room;
+  state.ownerToken = getOwnerToken(state.code);
+  const isOwner = !!state.ownerToken;
+  const me = room?.players?.find((p) => p.id === state.playerId);
+  const link = `${location.origin}/r/${state.code}`;
+  const showArena =
+    room?.status === "running" ||
+    room?.status === "ended" ||
+    room?.status === "starting";
+
+  if (document.getElementById("roomRoot")?.dataset.code !== (state.code || "")) mountRoom();
+  syncPlayerPanel(me);
+
+  document.getElementById("roomHead").innerHTML = `
+      <div class="panel">
+        <div class="row" style="justify-content:space-between">
+          <div>
+            <p class="kicker">Sala</p>
+            <h1 class="brand" style="font-size:1.8rem">${state.code || "…"}</h1>
+            <p class="muted">Status: <strong class="mono">${room?.status || "carregando"}</strong></p>
+          </div>
+          <div class="row">
+            <button class="ghost" id="homeRoom">Home</button>
+            <button class="ghost" id="copy">Copiar link</button>
+            ${isOwner ? `<button id="play" ${room?.canPlay ? "" : "disabled"}>Jogar</button>` : ""}
+            ${isOwner && room?.status === "ended" ? `<button class="ghost" id="reset">Nova rodada</button>` : ""}
+          </div>
+        </div>
+        <p class="muted" style="margin:0.5rem 0 0">Link: <code>${link}</code></p>
+        ${room?.error ? `<p class="error">${escapeHtml(room.error)}</p>` : ""}
+        <p id="actionError" class="error" hidden></p>
+      </div>`;
+
+  document.getElementById("roomTail").innerHTML = `
       <div class="panel">
         <h2>Jogadores (${room?.players?.length || 0})</h2>
         <div id="players"></div>
@@ -360,8 +441,7 @@ function renderRoom() {
       <div class="panel" id="resultsPanel" style="${room?.results?.length ? "" : "display:none"}">
         <h2>Resultados</h2>
         <ol class="results" id="results"></ol>
-      </div>
-    </div>`;
+      </div>`;
 
   const playersEl = document.getElementById("players");
   playersEl.innerHTML = (room?.players || [])
@@ -388,27 +468,6 @@ function renderRoom() {
       .join("");
   }
 
-  paintChassisCards(document.getElementById("joinChassisGrid"), state.color);
-  paintChassisCards(document.getElementById("editChassisGrid"), myColor);
-  wireChassisPicker(document.getElementById("joinChassisGrid"), (id) => {
-    state.chassis = id;
-    localStorage.setItem("arena.chassis", id);
-    paintChassisCards(document.getElementById("joinChassisGrid"), state.color);
-  });
-  wireChassisPicker(document.getElementById("editChassisGrid"), (id) => {
-    state.chassis = id;
-    localStorage.setItem("arena.chassis", id);
-    saveMeta();
-  });
-
-  document.getElementById("color")?.addEventListener("input", (e) => {
-    state.color = e.target.value;
-    paintChassisCards(document.getElementById("joinChassisGrid"), state.color);
-  });
-  document.getElementById("colorEdit")?.addEventListener("input", (e) => {
-    paintChassisCards(document.getElementById("editChassisGrid"), e.target.value);
-  });
-
   document.getElementById("homeRoom")?.addEventListener("click", () => {
     history.pushState({}, "", "/");
     state.view = "home";
@@ -424,21 +483,8 @@ function renderRoom() {
       setPanelError("Não deu pra copiar — selecione o link manualmente.");
     }
   });
-  document.getElementById("join")?.addEventListener("click", joinRoom);
-  document.getElementById("saveMeta")?.addEventListener("click", saveMeta);
-  document.getElementById("upload")?.addEventListener("click", uploadZip);
-  document.getElementById("ready")?.addEventListener("click", toggleReady);
   document.getElementById("play")?.addEventListener("click", play);
   document.getElementById("reset")?.addEventListener("click", resetRoom);
-
-  const nickInput = document.getElementById("nick");
-  const joinBtn = document.getElementById("join");
-  const syncJoinEnabled = () => {
-    if (!joinBtn || !nickInput) return;
-    joinBtn.disabled = nickInput.value.trim().length < 1;
-  };
-  nickInput?.addEventListener("input", syncJoinEnabled);
-  syncJoinEnabled();
 
   state.playerRoster = (room?.players || []).map((p) => ({
     nick: p.nick,
@@ -574,20 +620,20 @@ async function saveMeta() {
 }
 
 async function uploadZip() {
-  const file = document.getElementById("zip").files?.[0];
-  const hint = document.getElementById("uploadHint");
+  const zipInput = document.getElementById("zip");
+  const file = zipInput.files?.[0];
   if (!file) {
     setPanelError("Escolha um arquivo .zip.");
     return;
   }
   const uploadBtn = document.getElementById("upload");
-  const readyBtn = document.getElementById("ready");
+  const findMe = () => state.room?.players?.find((p) => p.id === state.playerId);
   if (uploadBtn) {
     uploadBtn.disabled = true;
     uploadBtn.textContent = "Enviando…";
   }
-  if (readyBtn) readyBtn.disabled = true;
-  if (hint) hint.textContent = "enviando…";
+  state.uploading = true;
+  syncPlayerPanel(findMe());
   setPanelError("");
   try {
     const fd = new FormData();
@@ -598,15 +644,15 @@ async function uploadZip() {
     }).then((r) => r.json());
     if (res.error) {
       setPanelError(res.error);
-      if (hint) {
-        hint.textContent =
-          'Envie um .zip com a pasta BotName contendo BotName.json e o fonte (.ts/.java/.py/.cs).';
-      }
       return;
     }
+    // Keep a different file the user may have picked while this one was uploading.
+    if (zipInput.files?.[0] === file) zipInput.value = "";
     state.room = res.room;
     renderRoom();
   } finally {
+    state.uploading = false;
+    if (document.getElementById("playerPanel")) syncPlayerPanel(findMe());
     if (uploadBtn) {
       uploadBtn.disabled = false;
       uploadBtn.textContent = "Enviar zip";
