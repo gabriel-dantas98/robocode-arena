@@ -100,4 +100,32 @@ export const AZURE: FpsMap = {
   labels: both([{ text: "brazilsouth", x: -17.25, y: 6.4, z: -19.55, turn: 0 }, { text: "eastus2", x: 19.5, y: 8.4, z: -19.55, turn: 0 }], (l) => ({ ...l, text: l.text === "eastus2" ? "sem cota" : "westeurope", x: -l.x, z: -l.z, turn: Math.PI })),
 };
 
-export const FPS_MAPS: Record<FpsMapId, FpsMap> = { cluster: CLUSTER, aws: AWS, onprem: ONPREM, azure: AZURE };
+// ───────────── Oracle: templo à noite, um labirinto em que o oráculo vê tudo ─────────────
+
+const oracle: B[] = [
+  ["wall", -27, 0, -21, 27, 8, -20], ["wall", -27, 0, -21, -26, 8, 21],
+  // Labirinto: paredes altas, corredores de 3 a 4 m.
+  ["wall", -21, 0, -10, -13, 6, -9], ["wall", -9, 0, -10, -2, 6, -9], ["wall", 2, 0, -10, 8, 6, -9], ["wall", 12, 0, -10, 21, 6, -9],
+  ["wall", -12, 0, -6, -11, 6, -2], ["wall", 11, 0, -6, 12, 6, -2], ["wall", -18, 0, -6, -17, 6, 2],
+  ["wall", -14, 0, -20, -13, 6, -16], ["wall", -6, 0, -16, -5, 6, -10], ["wall", 5, 0, -20, 6, 6, -14], ["wall", 14, 0, -16, 15, 6, -10], ["wall", -2, 0, -15, 3, 6, -14], ["wall", -26, 0, -4, -22, 6, -3],
+  // Altar: degraus dos quatro lados e uma coluna em cada canto.
+  ["step", -3, 0, -6, 3, 0.5, -5], ["step", -3, 0, -5, 3, 1, -4], ["step", -7, 0, -2, -6, 0.5, 2], ["step", -6, 0, -2, -5, 1, 2],
+  ["rack", -5, 1.5, -4, -4, 6, -3], ["rack", 4, 1.5, -4, 5, 6, -3],
+  // Tribuna, a 3 m.
+  ["deck", -26, 2.6, -20, -19, 3, -15], ...stairs(-26, -15, 2.5, 2.5, "s"), ["rail", -23.5, 3, -15.3, -19, 4, -15], ["pod", -21, 3, -18.2, -19.8, 4.2, -17],
+  // Bancos de dados.
+  ["pod", -10, 0, -13.5, -8, 1.2, -12], ["pod", 9, 0, -18, 11, 2.2, -16], ["pod", 20, 0, -7, 22, 2.2, -5], ["pod", -15.5, 0, -1, -14, 1.2, 1], ["pod", 17.5, 0, -13.5, 19, 1.2, -12], ["pod", -9, 0, -5.5, -7.5, 1.2, -4],
+];
+export const ORACLE: FpsMap = {
+  id: "oracle", name: "Oracle Cloud", text: "Templo em labirinto. A cada 28 s o oráculo abre o olho, e todos aparecem através das paredes.", hw: 26, hd: 20,
+  sight: { every: 28, warn: 3, lasts: 4 },
+  solids: [...both(oracle.map(solid), spin), solid(["deck", -5, 0, -4, 5, 1.5, 4]), solid(["core", -1.25, 4.4, -1.25, 1.25, 6.9, 1.25])],
+  pads: [],
+  pickups: [{ x: 0, y: 1.5, z: 0, kind: "lambda" }, ...twin([
+    { x: -15.5, y: 0, z: -12.5, kind: "rust" }, { x: -24.5, y: 3, z: -18.5, kind: "docker" }, { x: 9.5, y: 0, z: -12, kind: "otel" }, { x: -14.5, y: 0, z: -6.5, kind: "python" },
+    { x: 23.5, y: 0, z: -18, kind: "kubernetes" }, { x: 0, y: 0, z: -12.3, kind: "prometheus" }, { x: -9.5, y: 0, z: -18, kind: "health" }, { x: 14.5, y: 0, z: -4.5, kind: "health" }])],
+  spawns: spots([[-22, 3, -16.8], [23.5, 0, -12.5], [-9.5, 0, -15], [0.5, 0, -17.5], [-24, 0, -0.5], [8, 0, -7.5]]),
+  labels: both([{ text: "auditoria", x: -9.5, y: 5, z: -19.95, turn: 0 }, { text: "por núcleo", x: 10.5, y: 5, z: -19.95, turn: 0 }], (l) => ({ ...l, text: l.text === "auditoria" ? "sem desconto" : "3 bilhões", x: -l.x, z: -l.z, turn: Math.PI })),
+};
+
+export const FPS_MAPS: Record<FpsMapId, FpsMap> = { cluster: CLUSTER, aws: AWS, onprem: ONPREM, azure: AZURE, oracle: ORACLE };

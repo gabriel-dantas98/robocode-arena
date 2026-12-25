@@ -54,10 +54,11 @@ export const NADE = {
 export type Solid = { x0: number; y0: number; z0: number; x1: number; y1: number; z1: number; mat: "wall" | "deck" | "step" | "rack" | "pod" | "rail" | "core" | "roof" };
 export type Pad = { x: number; z: number; /** Altura do piso onde fica; sem ela, o chão. */ y?: number; /** Onde cai quem anda na direção sugerida; usado pelos bots. */ to: [number, number, number] };
 export type FpsPickup = { x: number; y: number; z: number; kind: WeaponId | "health" };
-export const FPS_MAP_IDS = ["cluster", "aws", "onprem", "azure"] as const;
+export const FPS_MAP_IDS = ["cluster", "aws", "onprem", "azure", "oracle"] as const;
 export type FpsMapId = (typeof FPS_MAP_IDS)[number];
 export type FpsMap = { id: FpsMapId; name: string; text: string; hw: number; hd: number; solids: Solid[]; pads: Pad[]; pickups: FpsPickup[]; spawns: [number, number, number][]; labels: { text: string; x: number; y: number; z: number; turn: number }[];
   /** Não há chão: quem passa para baixo desta altura cai do mapa. */ abyss?: number;
+  /** De tempos em tempos, todos ficam visíveis através das paredes. Em segundos. */ sight?: { every: number; warn: number; lasts: number };
   /** Mapa vivo: onde um pod pode subir. Os `replicas` primeiros começam de pé. */ sites?: Solid[]; replicas?: number;
   /** Mapa sem os pods, quando este é o retrato de um momento. */ base?: FpsMap };
 
@@ -113,6 +114,13 @@ export const CLUSTER: FpsMap = {
   spawns: both<[number, number, number]>([[-23.5, 0, 5.5], [-24, 3, -14.5], [24.5, 3, -20.5], [0.5, 0, -19.5], [-18.5, 0, -14.5], [-23.5, 0, -4.5]], spin3),
   labels: both([{ text: "node-1", x: -20, y: 6.4, z: -21.9, turn: 0 }, { text: "node-2", x: 20, y: 6.4, z: -21.9, turn: 0 }], (l) => ({ ...l, text: l.text === "node-1" ? "node-3" : "node-4", x: -l.x, z: -l.z, turn: Math.PI })),
 };
+
+/** O olho do mapa neste tick. Depende só do relógio da partida: servidor, navegador e bots chegam ao mesmo resultado. */
+export function sightAt(m: FpsMap, tick: number): "open" | "soon" | "shut" {
+  if (!m.sight) return "shut";
+  const t = tick / 60, at = t % m.sight.every;
+  return t >= m.sight.every && at < m.sight.lasts ? "open" : m.sight.every - at <= m.sight.warn ? "soon" : "shut";
+}
 
 /** O que cada versão entrega. */
 export const FPS_PERKS = ["", "", "Mais 10 de vida e 5% de dano.", "Dash recarrega em 1,5 s.", "Começa cada vida com a escopeta."];

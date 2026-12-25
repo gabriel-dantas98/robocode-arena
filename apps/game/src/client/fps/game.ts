@@ -1,6 +1,6 @@
 /** Partida em primeira pessoa no navegador: junta controles, predição, cena, HUD e som. */
 import { DT, MODES, TICK_RATE } from "../../shared/content";
-import { FPS_PERKS, LADDER, WEAPON_IDS, WEAPONS, type FpsMapId } from "../../shared/fps/content";
+import { FPS_PERKS, LADDER, sightAt, WEAPON_IDS, WEAPONS, type FpsMapId } from "../../shared/fps/content";
 import { decodePlayer, FF, quantizeFps, type FpsSnap, type NetPlayer } from "../../shared/fps/protocol";
 import { ammoOf, fpsMaxHp, launch, sees, strike, type FpsEvent } from "../../shared/fps/sim";
 import type { PublicMember } from "../../shared/protocol";
@@ -33,6 +33,7 @@ export class FpsGame {
   private alive = false;
   /** Há um tiro próprio que ainda não foi desenhado. */
   private fresh = false;
+  private eye: "open" | "soon" | "shut" = "shut";
   /** Números dos tiros próprios já desenhados nesta partida. */
   private drawn = new Set<number>();
   private thrown = new Set<number>();
@@ -64,6 +65,7 @@ export class FpsGame {
     this.drawn.clear();
     this.thrown.clear();
     this.want = this.acc = 0;
+    this.eye = "shut";
     this.alive = this.charging = false;
   }
   private pick(w: { slot?: number; by?: number }) {
@@ -164,6 +166,14 @@ export class FpsGame {
     this.view.players(this.seen, this.me, dt);
     this.view.eye(p, c.look, b, { zoom: this.zoom, dead: !b?.alive, move }, dt);
     this.view.update(dt, s.pickups, (x, z) => sound.tick(x, z));
+    // Só vale durante a partida: no resultado, o olho fecha.
+    const eye = live || snap.r > 0 ? sightAt(this.view.map, snap.k) : "shut";
+    if (eye !== this.eye) {
+      this.eye = eye;
+      if (eye === "soon") hud.announce("O oráculo vai abrir o olho", "", 1800);
+      if (eye === "open") { hud.announce("O oráculo vê todos", "lost", 1800); sound.alarm(); }
+    }
+    this.view.sight(eye === "open");
     // Medido pelos testes: do disparo ao primeiro quadro com o traçado.
     if (this.fresh) { this.fresh = false; mark("fps:tracer"); }
     sound.listener = { x: p.x, z: p.z, yaw: c.look.yaw };

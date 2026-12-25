@@ -1,7 +1,7 @@
 /** Bots do modo em primeira pessoa: navegam pelos dois andares e devolvem a mesma entrada de uma pessoa. */
 import { angleDiff } from "../sim";
 import { DT, type BotLevel } from "../content";
-import { FPS, FPS_BOTS, NADE, WEAPON_IDS, WEAPONS, type FpsMap, type FpsPickup, type WeaponId } from "./content";
+import { FPS, FPS_BOTS, NADE, sightAt, WEAPON_IDS, WEAPONS, type FpsMap, type FpsPickup, type WeaponId } from "./content";
 import { ammoOf, fpsMaxHp, idleFps, sees, stuck, type FpsInput, type FpsPlayer, type FpsState } from "./sim";
 
 type Pt = { x: number; y: number; z: number };
@@ -133,6 +133,8 @@ export class FpsBot {
   private err = { a: 0, p: 0, at: 0 };
   private yaw = 0; private pitch = 0;
   private stillFor = 0;
+  /** Última vez em que usou o olho do mapa. */
+  private told = 0;
   private was: Pt = { x: 0, y: 0, z: 0 };
 
   constructor(private readonly level: BotLevel, seed: number) { this.rng = seed >>> 0; }
@@ -156,6 +158,15 @@ export class FpsBot {
       else { this.foe = -1; this.seenFor = 0; }
     }
     this.lostFor += DT;
+    // O oráculo abriu o olho: boa parte dos bots vai atrás do mais próximo, cada um com seu tempo de reação.
+    if (s.map.sight && this.foe < 0 && (s.tick / 60) % s.map.sight.every > L.react && sightAt(s.map, s.tick) === "open") {
+      const turn = Math.floor(s.tick / 60 / s.map.sight.every);
+      if (turn !== this.told) {
+        this.told = turn;
+        const near = s.players.filter((t) => t !== me && t.alive).sort((a, b) => Math.hypot(a.x - me.x, a.z - me.z) - Math.hypot(b.x - me.x, b.z - me.z))[0];
+        if (near && this.rand() < 0.4 + 0.5 * L.strafe) { this.last = { x: near.x, y: near.y, z: near.z }; this.lostFor = 2; this.goal = null; }
+      }
+    }
     const foe = s.players.find((t) => t.id === this.foe && t.alive);
 
     this.travel(s, me, !!foe);

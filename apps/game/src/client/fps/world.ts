@@ -48,6 +48,8 @@ export class FpsWorld {
   private alert: MeshStandardMaterial | null = null;
   private holo = new MeshBasicMaterial({ color: "#ffc21a", transparent: true, opacity: 0.3, depthWrite: false });
   private signs: { node: number; ok: Mesh; bad: Mesh }[] = [];
+  private eye: MeshStandardMaterial | null = null;
+  /** O olho está aberto. */ open = false;
   private live = "";
   private time = 0;
 
@@ -71,6 +73,7 @@ export class FpsWorld {
       map2.wrapS = map2.wrapT = RepeatWrapping;
       const m = new Mesh(mergeGeometries(list.map((s) => corners(block(s, TILE[mat], mat === "pod" || mat === "core", 1), map))), new MeshStandardMaterial({ vertexColors: true, map: map2, ...bright, ...((mat === "rack" || mat === "roof") && { emissiveMap: map2, emissive: "#ffffff", emissiveIntensity: mat === "roof" ? 0.5 : 0.35 }) }));
       // O teto deixa a luz passar: sem isso, o mapa fechado ficaria escuro.
+      if (mat === "core" && map.sight) { this.eye = m.material as MeshStandardMaterial; this.eye.emissiveMap = map2; this.eye.emissive.set("#ffffff"); }
       m.castShadow = m.receiveShadow = mat !== "roof";
       g.add(m);
     }
@@ -200,6 +203,7 @@ export class FpsWorld {
     this.time += dt;
     this.sky.position.set(eye.x, 0, eye.z);
     if (this.alert) this.alert.emissiveIntensity = 0.4 + 0.4 * Math.sin(this.time * 9);
+    if (this.eye) this.eye.emissiveIntensity = this.open ? 1.6 + 0.6 * Math.sin(this.time * 10) : 0.25;
     this.holo.opacity = 0.34 + 0.12 * Math.sin(this.time * 6);
     for (const p of this.pods) {
       p.size += Math.sign(p.to - p.size) * Math.min(Math.abs(p.to - p.size), dt * 6);

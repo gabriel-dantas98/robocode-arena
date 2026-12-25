@@ -6,6 +6,7 @@ import { FPS_MAPS } from "../../shared/fps/maps";
 import { liveMap, startPods } from "../../shared/fps/pods";
 import { FF, type NetPlayer } from "../../shared/fps/protocol";
 import { castBody, castWorld, fly, raysOf, type Flight, type FpsBody, type FpsEvent } from "../../shared/fps/sim";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import type { Quality } from "../render/engine";
 import { Fx } from "../render/fx";
 import { buildArm, buildGun, buildRobot, SUPPORT, type Gun, type Robot } from "./models";
@@ -24,6 +25,7 @@ const MUZZLE: Record<WeaponId, number> = { go: 0.84, rust: 0.84, lambda: 1.3, do
 /** Largura e duração do traçado; quem não está aqui não deixa rastro. */
 const TRAIL: Partial<Record<WeaponId, [number, number]>> = { go: [0.028, 0.08], rust: [0.028, 0.08], lambda: [0.09, 0.4], docker: [0.16, 0.13], otel: [0.04, 0.16], python: [0.05, 0.12], kubernetes: [0.03, 0.06] };
 
+const SHADES = 12, d4 = new Matrix4();
 const NADE_GEO = { shell: new IcosahedronGeometry(0.17, 0), core: new TorusGeometry(0.17, 0.045, 6, 12), dark: new MeshStandardMaterial({ color: "#232a35", roughness: 0.5, metalness: 0.4, flatShading: true }) };
 export class FpsView {
   readonly scene = new Scene();
@@ -71,7 +73,11 @@ export class FpsView {
     this.mesh.frustumCulled = false;
     for (let i = 0; i < TRACERS; i++) { this.mesh.setMatrixAt(i, HIDDEN); this.mesh.setColorAt(i, col.set("#fff")); }
     this.scene.add(this.mesh);
+    this.shade.frustumCulled = this.shade.visible = false;
+    this.shade.renderOrder = 5;
+    this.scene.add(this.shade);
   }
+  private shade = new InstancedMesh(mergeGeometries([[0.62, 0.72, 0.5, 1.0], [0.5, 0.42, 0.5, 1.56], [0.3, 0.62, 0.56, 0.32]].map(([w, h, t, y]) => new BoxGeometry(w, h, t).translate(0, y, 0))), new MeshBasicMaterial({ color: "#28f5ff", transparent: true, opacity: 0.85, depthTest: false, depthWrite: false, fog: false, toneMapped: false }), SHADES);
   private nades = new Map<string, { root: Group; light: Mesh<BufferGeometry, MeshBasicMaterial>; o: Flight; t: number; acc: number }>();
   private now: FpsMap = liveMap(CLUSTER, startPods(CLUSTER));
   private pods = "";
@@ -145,6 +151,16 @@ export class FpsView {
       if (p.flags & FF.charge && Math.random() < dt * 30) this.fx.burst({ x: p.x + Math.cos(p.yaw) * 1.4, y: p.y + 1.15, z: p.z + Math.sin(p.yaw) * 1.4, n: 1, color: WEAPONS[WEAPON_IDS[p.weapon]].accent, glow: 2, speed: 0.6, up: 1, size: 0.09, life: 0.25, gravity: 0 });
     }
     for (const [id, e] of this.robots) if (!seen.has(id)) { this.scene.remove(e.robot.root); e.robot.dispose(); this.robots.delete(id); }
+  }
+
+  /** O olho do mapa abriu ou fechou: silhuetas de todos, por cima das paredes. */
+  sight(open: boolean) {
+    this.world.open = open;
+    let n = 0;
+    if (open) for (const e of this.robots.values()) { this.shade.setMatrixAt(n++, d4.copy(e.robot.root.matrixWorld)); if (n >= SHADES) break; }
+    this.shade.count = n;
+    this.shade.visible = n > 0;
+    this.shade.instanceMatrix.needsUpdate = true;
   }
 
   /** Câmera e arma na mão. */
