@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "robocode-arena-e2e",
+      "name": "infra-arena-e2e",
       "devDependencies": {
         "@playwright/test": "^1.50.1",
       },

@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bastidores do Infra Arena</title>
+<meta name="description" content="Como o Infra Arena esconde o atraso da rede, move os mapas sem gastar banda e desenha tudo com código.">
+<meta name="theme-color" content="#0a1016">
+<link rel="icon" href="assets/logo.svg">
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<nav aria-label="Principal"><div class="wrap">
+  <a class="logo" href="index.html"><img src="assets/logo.svg" alt="">Infra Arena</a>
+  <a href="index.html#mapas">Mapas</a><a href="index.html#armas">Armas</a><a href="index.html#hospede">Hospede</a><a href="bastidores.html" aria-current="page">Bastidores</a>
+</div></nav>
+
+<main class="wrap doc">
+<h1>Bastidores</h1>
+<p class="lead">Como um FPS cabe em uma aba do navegador, e o que deu errado no caminho.</p>
+<div class="cols">
+<aside class="toc" aria-label="Nesta página">
+  <a href="#pecas">As peças</a><a href="#tiro">O tiro que não espera</a><a href="#passado">Atirar no passado</a><a href="#mapas">Mapas que se mexem</a><a href="#arte">Arte sem arquivos</a><a href="#nomes">Armas e nomes</a><a href="#bots">Bots</a><a href="#celular">No celular</a><a href="#limites">Quanto aguenta</a><a href="#trailer">Como gravamos o trailer</a><a href="#codigo">Onde está no código</a>
+</aside>
+<article>
+
+<h2 id="pecas">As peças</h2>
+<p>O cliente é TypeScript com Three.js. O servidor é um processo Bun que simula o jogo 60 vezes por segundo e manda o estado 30 vezes por segundo, por WebSocket. Não há banco de dados: as salas vivem na memória.</p>
+<p>As regras ficam em uma pasta só, <code>src/shared</code>, e rodam iguais nos dois lados. É isso que permite ao navegador adivinhar o que o servidor vai decidir. O mesmo núcleo também roda na Cloudflare, dentro de um Durable Object.</p>
+
+<h2 id="tiro">O tiro que não espera</h2>
+<p>Na primeira versão publicada, atirar parecia lento. O motivo era simples: o projétil só aparecia depois de o servidor confirmar, e a ida e volta até os Estados Unidos passa fácil de 100 ms.</p>
+<p>Hoje o navegador faz a conta na hora. Mira, passo, clarão, traçado e aviso de acerto saem no mesmo instante do clique. O servidor refaz tudo e tem a palavra final sobre dano, munição e placar. Se a posição que ele calculou for diferente, a câmera desliza até ela em vez de saltar.</p>
+<p>Um teste automático abre o jogo em um navegador, soma 150 ms de atraso e confere que o tiro continua aparecendo na hora.</p>
+
+<h2 id="passado">Atirar no passado</h2>
+<p>Você nunca vê os outros onde eles estão, e sim onde estavam. O estado demora para chegar, e o navegador ainda guarda 67 ms para o movimento ficar liso. Sem correção, seria preciso mirar à frente de todo mundo.</p>
+<p>Por isso cada tiro leva junto o instante que estava na sua tela, e o servidor volta até lá para conferir, no máximo 400 ms. Experimente:</p>
+<div class="lab">
+  <svg viewBox="0 0 640 190" role="img" aria-labelledby="fala">
+    <line x1="0" y1="150" x2="640" y2="150" stroke="#24407f" stroke-width="2"/>
+    <line id="mira" y1="14" y2="150" stroke="#ff7a3d" stroke-width="3" stroke-dasharray="7 6"/>
+    <g id="visto"><rect x="-23" y="62" width="46" height="86" fill="#5fd4ee"/><rect x="-15" y="72" width="30" height="18" fill="#0a1016"/></g>
+    <g id="real" fill="none" stroke="#fff" stroke-width="3"><rect x="-23" y="62" width="46" height="86"/></g>
+    <text id="t1" y="176" fill="#5fd4ee" font-size="16" text-anchor="middle">na sua tela</text>
+    <text id="t2" y="46" fill="#fff" font-size="16" text-anchor="middle">no servidor</text>
+  </svg>
+  <label><span>Atraso da rede</span><input type="range" id="ping" min="0" max="500" step="10" value="120"><output id="ms" for="ping"></output></label>
+  <label><input type="checkbox" id="volta" checked> O servidor volta no tempo</label>
+  <p class="say" id="fala" role="status"></p>
+</div>
+<p>Tem um preço. Às vezes você se esconde e ainda leva o tiro, porque na tela de quem atirou você estava à vista. Entre isso e errar quem está parado na mira, os jogos de tiro costumam escolher o primeiro.</p>
+<h3>O erro que ensinou</h3>
+<p>O limite já foi de 200 ms. Com 120 ms de rede e um pouco de oscilação, o tiro chegava com quase 300 ms de idade e metade dos acertos sumia. A pessoa via o acerto e o alvo seguia andando. Dobrar o limite resolveu, e agora há um teste com a rede ruim de propósito.</p>
+
+<h2 id="mapas">Mapas que se mexem</h2>
+<p>As rotas da AWS, as partições da Oracle, as barras e o fogo do Oncall mudam no meio da partida, e nada disso passa pela rede. Tudo é calculado a partir do relógio:</p>
+<pre><code>mapAt(mapa, tick)  →  o mapa exato daquele instante</code></pre>
+<p>Servidor, navegador e bots fazem a mesma conta e chegam ao mesmo lugar. A volta no tempo vem de graça: para conferir um tiro antigo, basta pedir o mapa daquele <code>tick</code>.</p>
+<p>O Kubernetes é a exceção. Lá, os pods são sorteados, e o servidor avisa quais caíram e quais subiram.</p>
+<h3>Portais</h3>
+<p>Na AWS, a parede mostra o que há do outro lado porque a cena é desenhada duas vezes, a segunda a partir da saída do portal. O tiro também atravessa: ele é cortado em dois trechos, um de cada lado.</p>
+
+<h2 id="arte">Arte sem arquivos</h2>
+<p>O jogo não carrega modelo 3D, textura nem áudio. Robôs, armas e mapas são caixas, cilindros e prismas montados por código. As texturas são desenhadas em um canvas quando a página abre. Os sons e a música são sintetizados na hora: a trilha é uma sequência em ré menor a 124 batidas por minuto, que acelera na reta final.</p>
+<p>O resultado inteiro, com fontes, pesa menos de 1 MB e abre rápido.</p>
+<figure><img loading="lazy" src="assets/fps-oncall.jpg" width="960" height="540" alt="Cachorro caramelo de chapéu à mesa, com o mapa em chamas"><figcaption>O plantonista do Oncall é um vira-lata caramelo, feito para o jogo em homenagem ao meme.</figcaption></figure>
+
+<h2 id="nomes">Armas e nomes</h2>
+<p>As armas começaram com o nome da ferramenta e nada mais: Go, Rust, Docker. Viraram Go Brrr e Cold Start, que não colaram. O pedido do time foi trocadilho direto, e aí apareceram Pystol, Dockzooka e TerraformHammer.</p>
+<p>O comportamento também vem da piada. A LambdaSniper tem cold start: o primeiro tiro carrega, o seguinte sai quente. A K8sMiniGun demora a escalar. A Rustgun é a favorita de quem gosta de resolver tudo de perto.</p>
+<p>As mortes seguem a mesma regra: em vez de "eliminado", o jogo mostra um erro ligado ao que derrubou você.</p>
+
+<h2 id="bots">Bots</h2>
+<p>Os bots jogam com as mesmas entradas de uma pessoa: andar, mirar, pular e atirar. Eles têm tempo de reação, erro de mira e giro limitado, e só atacam quem conseguem ver. Para andar, usam uma grade de um metro com os dois andares do mapa, e refazem o caminho quando um pod cai na frente ou o chão pega fogo.</p>
+
+<h2 id="celular">No celular</h2>
+<p>O analógico nasce embaixo do dedo, onde ele tocar. Do outro lado, qualquer ponto livre gira a câmera, e o botão de atirar também: dá para mirar sem levantar o polegar.</p>
+<p>Polegar não tem a precisão de um mouse. Por isso, perto de um alvo à vista, a mira desacelera e é puxada de leve. Em cima dele, o tiro sai sozinho depois de um décimo de segundo. A ajuda só mexe na câmera de quem joga; o servidor confere o tiro com a regra de sempre.</p>
+<p>A resolução cai um degrau quando os quadros não acompanham e volta quando sobra folga.</p>
+
+<h2 id="limites">Quanto aguenta</h2>
+<p>Medimos com clientes de mentira que andam e atiram sem parar, em salas de dez:</p>
+<table>
+  <tr><th>Onde</th><th>Pessoas</th><th>O que limita</th></tr>
+  <tr><td>Docker, FPS</td><td class="n">800</td><td>Um núcleo, a 97%</td></tr>
+  <tr><td>Docker, tanques</td><td class="n">500</td><td>Um núcleo, a 94%</td></tr>
+  <tr><td>Cloudflare</td><td class="n">40</td><td>Teto padrão, sem perda de ritmo</td></tr>
+</table>
+<p>Cada pessoa usa cerca de 25 kB/s no FPS. O método está em <a href="https://github.com/gabriel-dantas98/robocode-arena/blob/main/docs/DEPLOY.md#capacidade">Capacidade</a>.</p>
+
+<h2 id="trailer">Como gravamos o trailer</h2>
+<p>Sem placa de vídeo. O jogo rodou em um navegador com o relógio falso: cada quadro podia levar mais de um segundo para ser desenhado que, no vídeo, ele durava 1/30 de segundo. Um bot segurou os controles, contra outros bots, com sorteio fixo para repetir a mesma partida quantas vezes fosse preciso.</p>
+<p>A trilha é um programa: batida, baixo e melodia saem de contas, sem nenhum áudio gravado. O gancho é o bipe do pager da primeira cena. São 150 batidas por minuto porque, a 30 quadros por segundo, cada batida dura exatos 12 quadros, e todo corte cai em cima dela.</p>
+<p>Gravar serviu de teste. Foi no trailer que vimos o balão do cachorro estourado de brilho, com o "This is fine." ilegível na qualidade alta.</p>
+
+<h2 id="codigo">Onde está no código</h2>
+<table>
+  <tr><th>Assunto</th><th>Arquivo em <code>apps/game/src</code></th></tr>
+  <tr><td>Regras do FPS e conferência do tiro</td><td><code>shared/fps/sim.ts</code></td></tr>
+  <tr><td>Predição e suavização no navegador</td><td><code>client/fps/predict.ts</code></td></tr>
+  <tr><td>Mapas em movimento e portais</td><td><code>shared/fps/live.ts</code></td></tr>
+  <tr><td>Números das armas</td><td><code>shared/fps/content.ts</code></td></tr>
+  <tr><td>Modelos das armas e dos robôs</td><td><code>client/fps/models.ts</code></td></tr>
+  <tr><td>Controles de toque</td><td><code>client/touch.ts</code></td></tr>
+  <tr><td>Som e música</td><td><code>client/audio.ts</code></td></tr>
+  <tr><td>Erros de quem cai</td><td><code>shared/errors.ts</code></td></tr>
+</table>
+<p>Quer mexer? Comece pela seção <a href="https://github.com/gabriel-dantas98/robocode-arena#desenvolvimento">Desenvolvimento</a> do README.</p>
+</article>
+</div>
+</main>
+
+<footer style="margin-top:96px"><div class="wrap"><span>Projeto independente, sem vínculo com as marcas citadas.</span><a href="https://github.com/gabriel-dantas98/robocode-arena">Código no GitHub</a></div></footer>
+
+<script>
+// Alvo correndo de lado a 8,4 m/s, com 0,92 m de largura; 1 m = 50 px.
+const $ = (id) => document.getElementById(id), LISO = 67, LIMITE = 400;
+function conta() {
+  const ping = +$("ping").value, idade = ping + LISO, volta = $("volta").checked;
+  const falta = Math.max(0, idade - (volta ? LIMITE : 0)), x = 110, metros = 8.4 * idade / 1000, erro = 8.4 * falta / 1000, real = x + metros * 50, acerta = erro <= 0.46;
+  $("ms").textContent = ping + " ms";
+  $("visto").setAttribute("transform", `translate(${x} 0)`); $("real").setAttribute("transform", `translate(${real} 0)`);
+  $("mira").setAttribute("x1", x); $("mira").setAttribute("x2", x); $("t1").setAttribute("x", x); $("t2").setAttribute("x", real);
+  const m = metros.toFixed(1).replace(".", ",");
+  $("fala").textContent = `Quando o tiro chega, o alvo já correu ${m} m. ` + (acerta ? (volta ? "O servidor confere onde ele estava na sua tela: acertou." : "Ainda assim, pegou de raspão.") : volta ? "É atraso demais até para voltar no tempo: errou." : "Sem voltar no tempo, o tiro passa onde ele já não está: errou.");
+}
+$("ping").oninput = $("volta").onchange = conta; conta();
+</script>
+</body>
+</html>

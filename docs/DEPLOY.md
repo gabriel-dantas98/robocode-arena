@@ -1,129 +1,115 @@
-# Deploy — Robocode Arena
+# Deploy do Infra Arena
 
-## Realidade
+Referência das opções. Primeira vez? Siga o [passo a passo](SELF-HOST.md).
 
-A engine é o **Battle Runner oficial**. Cada bot é um **processo OS** (Java/Node/Python/…).  
-Por isso:
+- **[Cloudflare](#cloudflare):** hospedado lá, sem máquina sua ligada. É o caminho para jogar pela internet.
+- **[Docker Compose](#docker-compose):** na sua infraestrutura.
+- **[Capacidade](#capacidade):** quantas pessoas cada opção aguenta.
 
-| Target | Serve? | Por quê |
-|---|---|---|
-| Mac local + ngrok | ✅ workshop | o que já usamos |
-| VPS / Docker (1 máquina) | ✅ | processos no mesmo host |
-| Fly.io / Railway (VM) | ✅ possível | precisa RAM (≥2–4GB) |
-| Vercel / serverless | ❌ | sem spawn de bot JVM/Node persistente |
-| K8s multi-pod | ⚠️ difícil | bot paths + server precisam do mesmo host |
+## Cloudflare
 
-**Regra:** lobby e engine (+ bots) no **mesmo host**. Lobby só orquestra; engine sobe o server Robocode e os `.sh` dos zips.
-
-## Opção 0 — Dia do workshop (recomendado)
+Os arquivos saem da borda e um Durable Object roda o mesmo servidor do contêiner. Cabe no plano grátis. Precisa de Node.js 22 ou mais novo.
 
 ```bash
-bash scripts/dev.sh
-bun scripts/tunnel.ts   # ngrok → PUBLIC_URL
+cd deploy/cloudflare
+npm ci
+npm run client
+npx cf auth login
+npm run deploy
 ```
 
-Projetor: `http://127.0.0.1:7610` · players: URL do tunnel.
+O endereço sai no fim: `https://infra-arena.<sua-conta>.workers.dev`. Para usar um domínio da conta, acrescente `domains: ["arena.exemplo.com"]` ao `worker` em `cloudflare.config.ts` e publique de novo.
 
-Parar: `bash scripts/stop.sh`
+- **Limite grátis:** 100 mil requisições por dia no Durable Object. Cada jogador gasta cerca de 5.500 por hora, o que dá umas 18 horas de jogo somadas por dia, como 8 pessoas por 2 h. Passou disso, o jogo para até as 21h de Brasília. O plano Workers Paid, de US$ 5 por mês, tira esse teto diário e cobra o excedente.
+- **Atraso:** a Cloudflare não roda Durable Objects na América do Sul; a instância fica no leste dos EUA. O seu tanque responde na hora, porque o cliente prevê o movimento, mas tiros e inimigos chegam com o atraso da ida e volta.
+- **Publicar de novo** encerra as partidas em andamento.
+- **Acesso:** qualquer pessoa com o endereço entra.
+- **Testar sem publicar:** `npx cf build && npx vite preview`. O runtime é o mesmo.
 
-## Opção 1 — Docker Compose (VPS)
+## Docker Compose
 
-Máquina: Ubuntu 22.04+, **≥4GB RAM**, portas 7610 (e 80/443 se proxy).
+Requisitos: Docker com Compose 2.24 ou mais novo, 1 vCPU e 1 GB de RAM.
 
 ```bash
-git clone git@github.com:gabriel-dantas98/robocode-arena.git
-cd robocode-arena
 docker compose up -d --build
-# UI: http://<IP>:7610
 ```
 
-Volumes: uploads em `arena-uploads`. Logs: `docker compose logs -f`.
+| Serviço | Papel | Porta publicada |
+|---|---|---|
+| `gateway` | Caddy: compressão e HTTPS opcional | 7610 |
+| `game` | Servidor do jogo | nenhuma |
 
-Proxy (Caddy exemplo):
+Variáveis opcionais, no `.env`:
 
-```caddy
-arena.seudominio.com {
-  reverse_proxy localhost:7610
-}
-```
+| Variável | Padrão | Uso |
+|---|---|---|
+| `ARENA_PORT` | 7610 | Porta publicada |
+| `GAME_MAX_CONNECTIONS` | 40 | Pessoas conectadas ao mesmo tempo |
+| `GAME_MAX_ROOMS` | 20 | Salas abertas |
+| `GAME_MATCH_SECONDS` | 300 | Duração da partida |
+| `GAME_ALLOWED_ORIGINS` | vazio | Origens extras, separadas por vírgula. Só é preciso se um proxy seu trocar o cabeçalho `Host` |
 
-Set `PUBLIC_URL=https://arena.seudominio.com` no compose pra link da sala bater.
+### HTTPS automático
 
-## Opção 2 — Railway (smoke verified)
-
-Single Docker service = lobby + engine + bot processes on one container.
+Com um domínio apontando para a máquina e as portas 80 e 443 livres:
 
 ```bash
-# once (logged in)
-cd robocode-arena
-railway init -n robocode-arena -w "<workspace-id>"
-railway add -s arena \
-  --variables "ENGINE_PORT=7601" \
-  --variables "ENGINE_URL=http://127.0.0.1:7601" \
-  --variables "LOBBY_MAX_PLAYERS=20" \
-  --variables "JAVA_OPTS=-Xmx512m -XX:+UseSerialGC"
-railway service link arena
-railway up -d -c
-railway domain   # → https://….up.railway.app
-railway variables set PUBLIC_URL=https://….up.railway.app
+ARENA_DOMAIN=arena.exemplo.com docker compose -f docker-compose.yml -f docker-compose.https.yml up -d --build
 ```
 
-Config no repo: [`railway.toml`](../railway.toml) (Dockerfile builder + `/api/health`).
+### Atrás de um proxy que você já tem
 
-**Smoke (2026-07-24):**
+Encaminhe para a porta 7610, preservando `Host` e permitindo WebSocket.
 
-- URL: https://arena-production-1bcf.up.railway.app
-- `/api/health` → `engineOk: true`
-- `LOBBY_URL=https://arena-production-1bcf.up.railway.app bun scripts/record-match.ts` → partida 3 bots `ended`
+### Pela internet com Cloudflare Tunnel
 
-Notas:
+Alternativa com menos atraso, se houver uma máquina ligada perto dos jogadores.
 
-- Precisa **≥2GB RAM** no serviço (ideal 4GB). Smoke usou `JAVA_OPTS=-Xmx512m`.
-- Lobby honra `PORT` (Railway) e faz **proxy WS** `/api/battles/:id/ws` → engine interno (browser não fala com `:7601`).
-- **Viewer nativo:** `/viewer/` (Tank Royale Viewer / Pixi) + proxy Observer `wss://…/tr` → server TR embutido (`TR_SERVER_PORT=7654`). Secret injetado no proxy (não vaza pro browser).
-- Uploads são efêmeros sem volume; adicione `railway volume` se quiser persistir.
-- Custo: plano Hobby/Pro conforme uso — não é free-tier confortável pra muitos bots.
+Roda na sua máquina e sai pela Cloudflare com HTTPS, de graça e sem abrir portas.
 
-## Opção 3 — Fly.io (sketch)
-
-Precisa de **Fly Machine** com memória alta (não Free tier confortável).
+**Link temporário**, sem conta na Cloudflare:
 
 ```bash
-# fly.toml minimal — ajuste memory
-fly launch --no-deploy
-fly scale memory 4096
-fly deploy
+docker compose -f docker-compose.yml -f docker-compose.online.yml up -d --build tunnel
 ```
 
-`Dockerfile` na raiz já sobe engine+lobby no mesmo container.  
-Custo e cold start: avalie vs VPS barato (Hetzner CX22 etc.).
+```bash
+docker compose -f docker-compose.yml -f docker-compose.online.yml logs tunnel | grep trycloudflare.com
+```
 
-## Opção 4 — Só lobby na cloud? Não
+Mande o endereço para o time. Ele muda a cada reinício e não tem garantia de disponibilidade.
 
-Separar lobby (Vercel) e engine (VPS) quebra o fluxo de zip→path local→`BotEntry.of(path)`.  
-Dá pra fazer com volume compartilhado / object storage + sync, mas é overkill pro workshop.
+**Endereço fixo no seu domínio**: no painel da Cloudflare, crie um túnel, aponte o hostname público para `http://game:7620` e guarde o token no `.env` como `TUNNEL_TOKEN`. Depois:
 
-## Checklist pré-deploy
+```bash
+docker compose -f docker-compose.yml -f docker-compose.online.yml up -d --build tunnel-fixo
+```
 
-- [ ] `bots/node_modules` instalável na imagem (`@robocode.dev/tank-royale-bot-api`, `tsx`)
-- [ ] Java 21 no host/imagem
-- [ ] `LOBBY_MAX_PLAYERS` ≤40 no workshop
-- [ ] Não expor `:7601` publicamente sem necessidade
-- [ ] Disco pra uploads + stubs
+- **Atraso:** as jogadas passam pela máquina que hospeda. Use uma perto dos jogadores, ligada por cabo.
+- **Acesso:** qualquer pessoa com o endereço entra. Para restringir, coloque o Cloudflare Access na frente do endereço fixo.
+- **Parar:** o mesmo comando com `down` no lugar de `up -d --build tunnel`.
 
-## Segurança (MVP)
+### Operação
 
-- Owner token no header — não é auth forte
-- Zips validados (path traversal / size) — ainda é código de terceiros rodando no host
-- Em VPS: firewall só 80/443/22; rode como user não-root no compose se endurecer depois
-- Confie só em players da sala (evento interno)
+- Saúde: `GET /api/game/health` mostra salas, conexões e tempo de simulação. `tickMsP99` deve ficar abaixo de 8.
+- Logs em JSON: `docker compose logs -f game`.
+- Reiniciar o `game` encerra as partidas em andamento. Nada é gravado em disco nesta versão.
 
-## O que não vai pro cloud “fácil”
+### Segurança
 
-Matriz 200–500 bots: precisa de máquina dedicada. Documentado em `docs/SCALE.md` (cliff ~200 neste Mac 16GB).
+Não há login: quem alcança a porta pode jogar. Para restringir, use a rede interna, uma VPN ou um proxy com autenticação, como o Cloudflare Access.
 
-## Lab IDE (`/lab`)
+## Capacidade
 
-Superfície solo (Monaco + Deploy) documentada em `docs/superpowers/specs/2026-07-24-lab-ide-design.md`.
+| Onde | Limite medido | Uso recomendado |
+|---|---|---|
+| Docker ou Bun, FPS | 800 pessoas, com um núcleo a 97% | até 400 |
+| Docker ou Bun, tanques | 500 pessoas, com um núcleo a 94%; com 600 as jogadas já atrasam | até 250 |
+| Cloudflare | 40 pessoas no site, sem perda de ritmo. No runtime local, 100 passam e 200 não | até 40, o padrão |
 
-Imagem Docker: **JDK 21** + `pip install robocode-tank-royale` (não só JRE).
+Medido em 24/12/2026 com `bun run load`: salas de 10 clientes que andam e atiram sem parar, 10 a 15 s por degrau. O servidor Bun rodou fora do contêiner, em uma máquina de 4 núcleos que também gerava a carga. A simulação usa um núcleo só, então mais núcleos não aumentam o limite; um núcleo mais rápido, sim.
+
+- **Mudar o teto:** o padrão é de 40 pessoas e 20 salas. Suba `GAME_MAX_CONNECTIONS` e `GAME_MAX_ROOMS`, tanto no `.env` do Docker quanto no ambiente do `npm run deploy` da Cloudflare.
+- **Rede:** cerca de 25 kB/s por pessoa no FPS e 33 kB/s nos tanques, sem contar compressão. São 100 Mbit/s para 400 pessoas no FPS.
+- **Memória:** até 75 MB no Bun em todos os testes.
+- **Cloudflare:** todas as salas dividem um Durable Object, que tem [limite flexível de 1.000 mensagens por segundo](https://developers.cloudflare.com/durable-objects/platform/limits/). Cada pessoa envia 30, então 40 pessoas já passam um pouco dele. Para ir além, o caminho é um objeto por sala. No plano grátis, a cota diária acaba antes: 40 pessoas a consomem em menos de 30 minutos.

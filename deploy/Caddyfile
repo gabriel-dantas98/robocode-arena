@@ -1,0 +1,10 @@
+{
+	admin off
+}
+
+# Sem ARENA_DOMAIN: HTTP na porta 7610. Com ARENA_DOMAIN: HTTPS automático nas portas 80 e 443.
+{$ARENA_DOMAIN} {
+	encode zstd gzip
+
+	reverse_proxy game:7620
+}

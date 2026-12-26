@@ -1,0 +1,23 @@
+# Jogo na internet por um Cloudflare Tunnel, sem abrir portas no roteador.
+services:
+  # Link temporário e sem conta. O endereço muda sempre que o contêiner reinicia.
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    command: tunnel --no-autoupdate --url http://game:7620
+    depends_on:
+      game:
+        condition: service_healthy
+    restart: unless-stopped
+    mem_limit: 128m
+
+  # Endereço fixo no seu domínio. Precisa de TUNNEL_TOKEN no .env.
+  tunnel-fixo:
+    image: cloudflare/cloudflared:latest
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: "${TUNNEL_TOKEN:-}"
+    depends_on:
+      game:
+        condition: service_healthy
+    restart: unless-stopped
+    mem_limit: 128m
