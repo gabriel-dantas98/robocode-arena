@@ -9,7 +9,8 @@
 
 <p align="center">
   <a href="https://infra-arena.gabsdevops.workers.dev"><b>Jogar agora</b></a> ·
-  <a href="docs/assets/trailer.mp4">Trailer</a> ·
+  <a href="https://gabriel-dantas98.github.io/robocode-arena/">Página do jogo</a> ·
+  <a href="https://gabriel-dantas98.github.io/robocode-arena/bastidores.html">Bastidores</a> ·
   <a href="#hospede-o-seu">Hospede o seu</a> ·
   <a href="#fps">FPS</a> ·
   <a href="#tanques">Tanques</a> ·
@@ -17,8 +18,8 @@
 </p>
 
 <p align="center">
-  <a href="docs/assets/trailer.mp4"><img src="docs/assets/trailer.jpg" alt="Assistir ao trailer" width="100%"></a><br>
-  <a href="docs/assets/trailer.mp4">Assistir ao trailer (1 min, com som)</a>
+  <a href="https://gabriel-dantas98.github.io/robocode-arena/#trailer"><img src="docs/assets/trailer.jpg" alt="Assistir ao trailer" width="100%"></a><br>
+  <a href="https://gabriel-dantas98.github.io/robocode-arena/#trailer">Assistir ao trailer (1 min, com som)</a>
 </p>
 
 | | |
