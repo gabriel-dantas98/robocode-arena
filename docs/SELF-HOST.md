@@ -2,7 +2,15 @@
 
 Do zero até o time jogando na sua máquina. Ao final você tem um endereço para mandar no chat, e quem abrir já joga, sem instalar nada.
 
-Não tem máquina para deixar ligada? Pule para [Sem servidor](#sem-servidor-cloudflare).
+Este passo a passo usa Docker Compose. Se outro caminho combina mais com você:
+
+| Você tem | Use |
+|---|---|
+| Docker, e não quer clonar nada | [Só a imagem](#só-a-imagem) |
+| Um cluster Kubernetes | [Helm](#kubernetes-com-helm) ou [kubectl](#kubernetes-só-com-kubectl) |
+| Um Linux sem Docker | [systemd](#sem-docker-com-systemd) |
+| Nenhuma máquina, e quer de graça | [Cloudflare](#sem-servidor-cloudflare) |
+| Nenhuma máquina, e quer menos atraso no Brasil | [Fly.io](#flyio-em-são-paulo) |
 
 ## 1. Prepare a máquina
 
@@ -124,13 +132,99 @@ Para mudar a porta ou os limites, copie `.env.example` para `.env`, edite e suba
 | Ping alto para todos | Deixe a máquina perto dos jogadores e ligada por cabo |
 | O `game` reinicia ou não sobe | Veja o motivo com `docker compose logs game` |
 
-## Vou rodar em Kubernetes, Nomad ou parecido
+## Outros jeitos de subir
 
-A imagem do jogo se basta: ela serve a página e o WebSocket na mesma porta, sem banco nem volume. Construa com `docker build -t infra-arena apps/game` e exponha a 7620.
+Todos rodam o mesmo servidor, com as mesmas [variáveis](DEPLOY.md#docker-compose). Mantenha **uma instância só**: as salas vivem na memória, e com duas os colegas com o mesmo link cairiam em servidores diferentes.
 
-- **Uma réplica só.** As salas vivem na memória; com duas, colegas com o mesmo link cairiam em servidores diferentes.
-- **Saúde:** `GET /api/game/health`.
-- **Ingress:** com WebSocket e tempo limite de conexão ociosa acima de 60 s.
+### Só a imagem
+
+Sem clonar nem compilar. A imagem serve a página e o jogo na mesma porta, sem banco nem volume, em amd64 e arm64:
+
+```bash
+docker run -d --name infra-arena -p 7610:7620 --restart unless-stopped ghcr.io/gabriel-dantas98/infra-arena:latest
+```
+
+No Compose que você já tem:
+
+```yaml
+services:
+  infra-arena:
+    image: ghcr.io/gabriel-dantas98/infra-arena:latest
+    ports: ["7610:7620"]
+    restart: unless-stopped
+```
+
+`latest` acompanha a `main`. Para fixar uma versão, use uma das tags numeradas, como `1.0.N`, da [lista de pacotes](https://github.com/gabriel-dantas98?tab=packages&repo_name=robocode-arena).
+
+### Kubernetes com Helm
+
+Precisa de Helm 3.8 ou mais novo:
+
+```bash
+helm install arena oci://ghcr.io/gabriel-dantas98/charts/infra-arena
+```
+
+O chart cria um pod e um Service, e mostra no fim como abrir o jogo. Para o time entrar por um domínio, ligue o Ingress:
+
+```bash
+helm upgrade --install arena oci://ghcr.io/gabriel-dantas98/charts/infra-arena --set ingress.enabled=true --set ingress.className=nginx --set ingress.host=arena.exemplo.com
+```
+
+O Ingress precisa aceitar WebSocket e ter tempo limite de conexão ociosa acima de 60 s. As opções estão em [`values.yaml`](../deploy/helm/infra-arena/values.yaml). Atualizar encerra as partidas em andamento.
+
+### Kubernetes só com kubectl
+
+```bash
+kubectl apply -f https://raw.githubusercontent.com/gabriel-dantas98/robocode-arena/main/deploy/kubernetes/infra-arena.yaml
+```
+
+```bash
+kubectl port-forward svc/infra-arena 7610:80
+```
+
+O jogo abre em **http://localhost:7610**. O [arquivo](../deploy/kubernetes/infra-arena.yaml) sai do Helm chart e não traz Ingress.
+
+### Sem Docker, com systemd
+
+Em um Linux com Git, instale o [Bun](https://bun.sh) para todos os usuários:
+
+```bash
+curl -fsSL https://bun.sh/install | sudo BUN_INSTALL=/usr/local bash
+```
+
+```bash
+sudo git clone https://github.com/gabriel-dantas98/robocode-arena.git /opt/infra-arena
+```
+
+```bash
+cd /opt/infra-arena/apps/game && sudo bun install --frozen-lockfile && sudo bun run build
+```
+
+```bash
+sudo cp /opt/infra-arena/deploy/systemd/infra-arena.service /etc/systemd/system/ && sudo systemctl enable --now infra-arena
+```
+
+O jogo abre na porta 7610, sobe com a máquina e roda com um usuário sem privilégios. As variáveis vão em `/etc/infra-arena.env`; os logs, em `journalctl -u infra-arena`.
+
+### Fly.io, em São Paulo
+
+Para jogar pela internet com menos atraso que na Cloudflare, que roda nos EUA. Precisa de conta com cartão e do [flyctl](https://fly.io/docs/flyctl/install/). A máquina desliga quando ninguém está jogando.
+
+> Este caminho ainda não foi testado de ponta a ponta.
+
+```bash
+cd deploy/fly
+```
+
+```bash
+fly launch --copy-config --no-deploy --name NOME-DO-SEU-APP
+```
+
+```bash
+fly deploy --ha=false
+```
+
+O `--ha=false` importa: sem ele, o Fly cria duas máquinas.
 
 ## Sem servidor: Cloudflare
 

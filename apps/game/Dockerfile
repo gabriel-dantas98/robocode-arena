@@ -1,5 +1,6 @@
 # Contexto: apps/game
-FROM oven/bun:1.4-alpine AS build
+# O resultado do build serve para qualquer processador: roda só no de quem monta, sem emulação.
+FROM --platform=$BUILDPLATFORM oven/bun:1.4-alpine AS build
 WORKDIR /app
 COPY package.json bun.lock ./
 RUN bun install --frozen-lockfile

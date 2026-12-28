@@ -49,6 +49,8 @@ Abra **http://localhost:7610**. Para jogar com o time, use o IP ou o domínio da
 
 O **[passo a passo](docs/SELF-HOST.md)** vai da máquina vazia ao link para o time, com HTTPS, túnel e o que fazer quando algo falha. Sem máquina própria, [publique na Cloudflare](docs/SELF-HOST.md#sem-servidor-cloudflare); cabe no plano grátis.
 
+Há também [imagem pronta, Helm chart, manifestos de Kubernetes, systemd e Fly.io](docs/SELF-HOST.md#outros-jeitos-de-subir).
+
 Variáveis, operação e [quantas pessoas cada opção aguenta](docs/DEPLOY.md#capacidade) estão em [docs/DEPLOY.md](docs/DEPLOY.md).
 
 ## FPS

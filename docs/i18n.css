@@ -1,0 +1,10 @@
+/* Idiomas: ver i18n.js. */
+html.traduzindo body { visibility: hidden; }
+.idioma { display: none; }
+.js .idioma { display: block; position: sticky; right: 0; flex: none; font: 600 16px/1 Oxanium, sans-serif; color: #fff; background: #24303d; border: 0; padding: 9px 8px; min-height: 40px; cursor: pointer; }
+.js .idioma:hover { background: #35465a; }
+/* No celular, o menu inteiro cabe ao lado do seletor. */
+@media (max-width: 520px) {
+  .js nav .wrap { width: calc(100% - 24px); gap: 9px; font-size: 15px; }
+  .js .idioma { padding: 9px 2px; font-size: 15px; }
+}
