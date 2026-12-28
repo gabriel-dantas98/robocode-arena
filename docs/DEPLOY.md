@@ -4,6 +4,8 @@ Referência das opções. Primeira vez? Siga o [passo a passo](SELF-HOST.md).
 
 - **[Cloudflare](#cloudflare):** hospedado lá, sem máquina sua ligada. É o caminho para jogar pela internet.
 - **[Docker Compose](#docker-compose):** na sua infraestrutura.
+- **[Imagem pronta, Kubernetes, systemd e Fly.io](SELF-HOST.md#outros-jeitos-de-subir):** no passo a passo.
+- **[Imagem e chart](#imagem-e-chart):** como são publicados.
 - **[Capacidade](#capacidade):** quantas pessoas cada opção aguenta.
 
 ## Cloudflare
@@ -98,6 +100,19 @@ docker compose -f docker-compose.yml -f docker-compose.online.yml up -d --build 
 ### Segurança
 
 Não há login: quem alcança a porta pode jogar. Para restringir, use a rede interna, uma VPN ou um proxy com autenticação, como o Cloudflare Access.
+
+## Imagem e chart
+
+O workflow `.github/workflows/publicar.yml` roda quando o jogo ou o chart mudam. Em cada PR, monta a imagem, instala o chart em um cluster kind e confere se o jogo responde. Na `main`, publica no `ghcr.io`:
+
+| Pacote | Tags |
+|---|---|
+| `ghcr.io/gabriel-dantas98/infra-arena` | `latest`, `1.0` e `1.0.N`, com N crescente |
+| `oci://ghcr.io/gabriel-dantas98/charts/infra-arena` | `1.0.N`, presa à imagem de mesma versão |
+
+O `1.0` vem de `apps/game/package.json`. Mudou o chart? Rode `deploy/kubernetes/gerar.sh` para atualizar o manifesto; o workflow falha se os dois divergirem.
+
+Em um fork, os endereços continuam apontando para este repositório: troque `image.repository` em `values.yaml` e `image` em `fly.toml`.
 
 ## Capacidade
 

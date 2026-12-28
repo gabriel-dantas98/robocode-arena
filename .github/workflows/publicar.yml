@@ -1,0 +1,89 @@
+# Testa a imagem e o chart em cada PR. Na main, publica os dois no ghcr.io.
+name: Imagem e chart
+
+on:
+  push:
+    branches: [main]
+    paths: &caminhos ["apps/game/**", "deploy/helm/**", "deploy/kubernetes/**", ".github/workflows/publicar.yml"]
+  pull_request:
+    paths: *caminhos
+  workflow_dispatch:
+
+concurrency:
+  group: publicar-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  CHART: deploy/helm/infra-arena
+
+jobs:
+  testar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Monta a imagem
+        run: docker build -t infra-arena:teste apps/game
+      - name: Valida o chart
+        run: |
+          helm lint --strict "$CHART"
+          helm template arena "$CHART" --set ingress.enabled=true,ingress.tlsSecret=tls > /dev/null
+          deploy/kubernetes/gerar.sh
+          git diff --exit-code deploy/kubernetes
+      - name: Instala o chart em um cluster
+        run: |
+          kind create cluster --wait 120s
+          kind load docker-image infra-arena:teste
+          helm install arena "$CHART" --set image.repository=infra-arena,image.tag=teste --wait --timeout 90s
+          kubectl port-forward svc/arena-infra-arena 7610:80 &
+          curl -fsS --retry 10 --retry-delay 1 --retry-all-errors localhost:7610/api/game/health
+          curl -fsS localhost:7610/ | grep -q "<title>"
+      - name: Diagnóstico
+        if: failure()
+        run: |
+          kubectl get pods -o wide || true
+          kubectl describe pods || true
+          kubectl logs -l app.kubernetes.io/name=infra-arena || true
+
+  publicar:
+    needs: testar
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    env:
+      OWNER: ${{ github.repository_owner }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Entra no ghcr.io
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          echo "$TOKEN" | helm registry login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Escolhe a versão
+        run: |
+          minor=$(jq -r '.version | split(".")[:2] | join(".")' apps/game/package.json)
+          echo "MINOR=$minor" >> "$GITHUB_ENV"
+          echo "VERSION=$minor.$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
+          echo "REGISTRY=ghcr.io/${OWNER,,}" >> "$GITHUB_ENV"
+      - name: Publica a imagem (amd64 e arm64)
+        run: |
+          docker buildx create --use
+          docker buildx build apps/game --push \
+            --platform linux/amd64,linux/arm64 \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.version=$VERSION" \
+            -t "$REGISTRY/infra-arena:$VERSION" \
+            -t "$REGISTRY/infra-arena:$MINOR" \
+            -t "$REGISTRY/infra-arena:latest"
+      - name: Publica o chart
+        run: |
+          helm package "$CHART" --version "$VERSION" --app-version "$VERSION" -d /tmp/chart
+          helm push "/tmp/chart/infra-arena-$VERSION.tgz" "oci://$REGISTRY/charts"

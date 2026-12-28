@@ -1,0 +1,47 @@
+# Não há opção de réplicas: as salas vivem na memória, então é sempre um pod só.
+
+image:
+  repository: ghcr.io/gabriel-dantas98/infra-arena
+  # Vazio = a versão do chart.
+  tag: ""
+  # Vazio = padrão do Kubernetes: Always para "latest", IfNotPresent para o resto.
+  pullPolicy: ""
+imagePullSecrets: []
+
+game:
+  # Pessoas conectadas ao mesmo tempo. Um núcleo aguentou 800 no FPS.
+  maxConnections: 40
+  maxRooms: 20
+  # Duração da partida, em segundos.
+  matchSeconds: 300
+  # Origens extras, como https://arena.exemplo.com. Só é preciso se um proxy trocar o cabeçalho Host.
+  allowedOrigins: []
+
+service:
+  type: ClusterIP
+  port: 80
+  annotations: {}
+
+ingress:
+  enabled: false
+  className: ""
+  host: arena.exemplo.com
+  # Secret com o certificado. Vazio = sem TLS no Ingress.
+  tlsSecret: ""
+  # O tempo limite de conexão ociosa precisa passar de 60 s. No ingress-nginx:
+  #   nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+  #   nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+  annotations: {}
+
+# Sem limite de CPU: o corte de CPU trava a simulação, que roda 60 vezes por segundo.
+resources:
+  requests:
+    cpu: 250m
+    memory: 128Mi
+  limits:
+    memory: 512Mi
+
+podAnnotations: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}

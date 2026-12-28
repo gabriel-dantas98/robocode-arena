@@ -1,0 +1,27 @@
+# Infra Arena sem Docker. Instalação: docs/SELF-HOST.md
+[Unit]
+Description=Infra Arena
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+WorkingDirectory=/opt/infra-arena/apps/game
+Environment=NODE_ENV=production GAME_PORT=7610
+# Opcional: GAME_MAX_CONNECTIONS e as outras variáveis do .env.example.
+EnvironmentFile=-/etc/infra-arena.env
+ExecStart=/usr/local/bin/bun src/server/index.ts
+Restart=always
+RestartSec=2
+
+DynamicUser=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+MemoryMax=512M
+
+[Install]
+WantedBy=multi-user.target

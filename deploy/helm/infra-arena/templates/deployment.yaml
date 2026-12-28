@@ -1,0 +1,78 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "arena.name" . }}
+  labels: {{- include "arena.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  # Nunca dois pods ao mesmo tempo: quem tem o mesmo link cairia em servidores diferentes.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: {{- include "arena.selector" . | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "arena.labels" . | nindent 8 }}
+      {{- with .Values.podAnnotations }}
+      annotations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      automountServiceAccountToken: false
+      # Um Service chamado "game" criaria a variável GAME_PORT, que o servidor lê como porta.
+      enableServiceLinks: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: game
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          {{- with .Values.image.pullPolicy }}
+          imagePullPolicy: {{ . }}
+          {{- end }}
+          env:
+            - name: GAME_MAX_CONNECTIONS
+              value: {{ .Values.game.maxConnections | int | quote }}
+            - name: GAME_MAX_ROOMS
+              value: {{ .Values.game.maxRooms | int | quote }}
+            - name: GAME_MATCH_SECONDS
+              value: {{ .Values.game.matchSeconds | int | quote }}
+            {{- with .Values.game.allowedOrigins }}
+            - name: GAME_ALLOWED_ORIGINS
+              value: {{ join "," . | quote }}
+            {{- end }}
+          ports:
+            - name: http
+              containerPort: 7620
+          readinessProbe:
+            httpGet: { path: /api/game/health, port: http }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /api/game/health, port: http }
+            initialDelaySeconds: 10
+            timeoutSeconds: 3
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: tmp
+          emptyDir: {}
+      {{- with .Values.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity: {{- toYaml . | nindent 8 }}
+      {{- end }}

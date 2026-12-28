@@ -1,0 +1,11 @@
+apiVersion: v2
+name: infra-arena
+description: Tiro multiplayer no navegador, com as ferramentas que você usa no trabalho.
+type: application
+# No chart publicado, o workflow troca as duas versões; cada chart aponta para a imagem que saiu com ele.
+version: 1.0.0
+appVersion: latest
+home: https://gabriel-dantas98.github.io/robocode-arena/
+sources:
+  - https://github.com/gabriel-dantas98/robocode-arena
+icon: https://infra-arena.gabsdevops.workers.dev/icon-512.png

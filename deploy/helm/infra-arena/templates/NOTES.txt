@@ -1,0 +1,11 @@
+{{- if .Values.ingress.enabled }}
+Infra Arena: http{{ if .Values.ingress.tlsSecret }}s{{ end }}://{{ .Values.ingress.host }}
+{{- else }}
+Para jogar da sua máquina, abra http://localhost:7610 depois de:
+
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "arena.name" . }} 7610:{{ .Values.service.port }}
+
+Para o time, ligue o Ingress (ingress.enabled) ou use service.type=LoadBalancer.
+{{- end }}
+
+Atualizar ou reiniciar o pod encerra as partidas em andamento.
