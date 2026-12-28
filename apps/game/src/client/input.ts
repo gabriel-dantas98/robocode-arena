@@ -111,15 +111,16 @@ export class Controls {
       if (e.movementX || e.movementY) this.device = "keys";
       if (this.active && this.fps && e.timeStamp - this.lockedAt > 150 && Math.hypot(e.movementX, e.movementY) < 500) this.turn(e.movementX * this.sens, e.movementY * this.sens);
     });
-    target.addEventListener("pointerdown", (e) => {
-      if (!this.active || e.pointerType !== "mouse") return;
+    // Eventos de mouse, e não de ponteiro: com um botão já apertado, `pointerdown` não avisa do segundo, e atirar com a mira aproximada não funcionaria.
+    target.addEventListener("mousedown", (e) => {
+      if (!this.active) return;
       this.device = "keys";
       this.lock();
       this.buttons.add(e.button);
       if (e.button === 0) this.taps.fire = true;
       if (e.button === 2) this.taps.ability = true;
     });
-    window.addEventListener("pointerup", (e) => this.buttons.delete(e.button));
+    window.addEventListener("mouseup", (e) => this.buttons.delete(e.button));
     target.addEventListener("contextmenu", (e) => e.preventDefault());
     window.addEventListener("blur", () => this.release());
   }

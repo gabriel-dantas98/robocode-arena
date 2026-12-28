@@ -89,3 +89,30 @@ test("Gun Game: começa com a primeira arma da sequência e não deixa trocar", 
   await expect(page.locator(".slot").first()).toBeHidden();
   expect(errors).toEqual([]);
 });
+
+test("FPS: atira com a mira aproximada, e soltar um botão não solta o outro", async ({ browser }) => {
+  const page = await (await browser.newContext({ viewport: { width: 400, height: 225 } })).newPage();
+  await page.addInitScript(setup, 0);
+  await page.goto("/");
+  await expect(page.locator(".title")).toBeVisible();
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: /^FPS/ }).click();
+  await expect(page.locator("#hud[data-mode=fps] .dash")).toBeVisible({ timeout: 20_000 });
+  const shots = () => page.evaluate(() => (window as unknown as { seen: { shot: number[] } }).seen.shot.length);
+  await page.mouse.move(200, 110);
+  await page.mouse.down({ button: "right" });
+  await page.mouse.down();
+  // A contagem inicial e uma queda podem passar no meio: só importa que o tiro saia com os dois apertados.
+  await expect.poll(shots, { timeout: 20_000 }).toBeGreaterThan(5);
+  // Solta só o zoom: a rajada continua.
+  await page.mouse.up({ button: "right" });
+  let n = await shots();
+  await expect.poll(shots, { timeout: 15_000 }).toBeGreaterThan(n + 5);
+  // Aproxima de novo e solta só o gatilho: a rajada para.
+  await page.mouse.down({ button: "right" });
+  await page.mouse.up();
+  await page.waitForTimeout(600);
+  n = await shots();
+  await page.waitForTimeout(1200);
+  expect(await shots()).toBe(n);
+});
